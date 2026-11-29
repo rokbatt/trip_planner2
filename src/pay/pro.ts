@@ -40,7 +40,7 @@ const COMPARE: { label: string; free: string; pro: string }[] = [
   { label: 'AI 어시스턴트(내 서류·메모)', free: '✓', pro: '✓' },
   { label: 'AI 어시스턴트 웹 검색', free: '—', pro: '✓' },
   { label: '인생샷', free: '—', pro: '✓' },
-  { label: '가이드(관광지·맛집·가는 길 이야기)', free: '—', pro: '✓' },
+  { label: '가이드(관광지·맛집·가는 길 이야기)', free: '하루 1곳 샘플', pro: '제한 없음' },
   { label: '영수증·결제 캡처로 지출 추가', free: '—', pro: '✓' },
   { label: '이 DAY 세부 계획(ROUTE)', free: '하루 5번', pro: '제한 없음' },
   { label: '지도 영역 검색(PC)', free: '하루 3번', pro: '하루 20번' },

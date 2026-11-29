@@ -1944,12 +1944,22 @@ async function guardStory(req: VercelRequest, res: VercelResponse, kind: 'place-
     return null;
   }
   if ((await userPlan(supabase, authData.user)) !== 'pro') {
-    res.status(403).json({ error: '도슨트는 PRO 기능이에요.', code: 'pro_required' });
+    // 무료 샘플 — 장소 이야기만, 하루 GUIDE_SAMPLE_DAILY곳(2026-11-29 사용자 결정). 가는 길 이야기는 PRO 전용.
+    // 무료 사용은 PRO 사용 기록(환불 기준)에 넣지 않는다. 집계가 실패하면 PRO 안내로 막는다(유료 기능을 실수로 열지 않는다)
+    if (kind === 'place-story') {
+      const { data: ok, error: rpcError } = await supabase.rpc('spend_api_quota', { p_user: authData.user.id, p_kind: 'guide-sample', p_limit: GUIDE_SAMPLE_DAILY });
+      if (!rpcError && ok !== false) return { supabase, user: authData.user, kind };
+    }
+    res.status(403).json({ error: kind === 'place-story' ? GUIDE_SAMPLE_USED_MESSAGE : '가는 길 이야기는 PRO 기능이에요.', code: 'pro_required' });
     return null;
   }
   await recordProUse(supabase, authData.user.id);
   return { supabase, user: authData.user, kind };
 }
+
+/** 가이드 무료 샘플 — 하루에 장소 이야기 한 곳 */
+export const GUIDE_SAMPLE_DAILY = 1;
+export const GUIDE_SAMPLE_USED_MESSAGE = '오늘 무료 샘플 ' + GUIDE_SAMPLE_DAILY + '곳을 다 읽었어요. PRO에서는 제한 없이 읽을 수 있어요.';
 
 async function callGrounded(prompt: string, geminiKey: string): Promise<{ text: string; sources: Array<{ title: string; uri: string }> } | { error: string }> {
   let geminiRes: Response;
