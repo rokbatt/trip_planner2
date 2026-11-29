@@ -111,8 +111,9 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'settings', label: '설정' },
 ];
 
-type StatusFilter = 'ALL' | 'PLANNED' | 'PAID' | 'SETTLED';
-type SplitModeFilter = 'ALL' | SplitMode;
+type StatusFilter = 'ALL' | 'PLANNED' | 'PAID';
+/** 구분 — 공동·개인, 그리고 정산 상태(공동 지출 중 정산 완료 / 아직 정산 전) */
+type SplitModeFilter = 'ALL' | SplitMode | 'SETTLED' | 'UNSETTLED';
 type CategoryFilter = ExpenseCategory | 'ALL';
 type SortMode = 'created_desc' | 'amount_desc';
 type CategoryViewMode = 'budget' | 'usage';
@@ -135,6 +136,8 @@ let outsideClickHandler: ((e: MouseEvent) => void) | null = null;
 /* 지출 내역 탭 필터 */
 let statusFilter: StatusFilter = 'ALL';
 let splitModeFilter: SplitModeFilter = 'ALL';
+/** 결제한 사람(user_id) — 'ALL'이면 전체 */
+let payerFilter = 'ALL';
 let categoryFilter: CategoryFilter = 'ALL';
 let sortMode: SortMode = 'created_desc';
 let searchQuery = '';
@@ -1034,8 +1037,10 @@ function renderQuickAddBody(container: HTMLElement): void {
 function matchesFilter(e: TripExpense): boolean {
   if (statusFilter === 'PLANNED' && e.is_paid) return false;
   if (statusFilter === 'PAID' && !e.is_paid) return false;
-  if (statusFilter === 'SETTLED' && !(e.is_paid && modeOf(e) === 'SHARED' && isSettled(e))) return false;
-  if (splitModeFilter !== 'ALL' && modeOf(e) !== splitModeFilter) return false;
+  if (splitModeFilter === 'SETTLED' && !(e.is_paid && modeOf(e) === 'SHARED' && isSettled(e))) return false;
+  if (splitModeFilter === 'UNSETTLED' && !isSettleable(e)) return false;
+  if ((splitModeFilter === 'SHARED' || splitModeFilter === 'PERSONAL') && modeOf(e) !== splitModeFilter) return false;
+  if (payerFilter !== 'ALL' && e.paid_by !== payerFilter) return false;
   if (categoryFilter !== 'ALL' && e.category !== categoryFilter) return false;
   if (searchQuery) {
     const haystack = [e.title, e.memo, memberName(e.paid_by)].filter(Boolean).join(' ').toLowerCase();
@@ -1185,12 +1190,15 @@ function sortExpenses(items: TripExpense[]): TripExpense[] {
 
 function listFilterBarHtml(): string {
   const statusOptions = [
-    { v: 'ALL', l: '전체' }, { v: 'PLANNED', l: '예정' }, { v: 'PAID', l: '결제 완료' }, { v: 'SETTLED', l: '정산 완료' },
+    { v: 'ALL', l: '전체' }, { v: 'PLANNED', l: '예정' }, { v: 'PAID', l: '결제 완료' },
   ].map((o) => '<option value="' + o.v + '"' + (statusFilter === o.v ? ' selected' : '') + '>' + o.l + '</option>').join('');
 
   const splitOptions = [
-    { v: 'ALL', l: '전체 구분' }, { v: 'SHARED', l: '공동 지출' }, { v: 'PERSONAL', l: '개인 지출' },
+    { v: 'ALL', l: '전체 구분' }, { v: 'SHARED', l: '공동 지출' }, { v: 'PERSONAL', l: '개인 지출' }, { v: 'UNSETTLED', l: '정산 대기' }, { v: 'SETTLED', l: '정산 완료' },
   ].map((o) => '<option value="' + o.v + '"' + (splitModeFilter === o.v ? ' selected' : '') + '>' + o.l + '</option>').join('');
+
+  const payerOptions = '<option value="ALL"' + (payerFilter === 'ALL' ? ' selected' : '') + '>전체 결제자</option>' +
+    members.map((m) => '<option value="' + escapeHtml(m.user_id) + '"' + (payerFilter === m.user_id ? ' selected' : '') + '>' + escapeHtml(memberName(m.user_id)) + '</option>').join('');
 
   const catOptions = '<option value="ALL"' + (categoryFilter === 'ALL' ? ' selected' : '') + '>전체 카테고리</option>' +
     EXPENSE_CATEGORIES.map((cat) => '<option value="' + cat + '"' + (categoryFilter === cat ? ' selected' : '') + '>' + CATEGORY_META[cat].label + '</option>').join('');
@@ -1203,6 +1211,7 @@ function listFilterBarHtml(): string {
     '<div class="ex-filterbar">',
     '  <select class="ex-filter-select" id="lf-status">' + statusOptions + '</select>',
     '  <select class="ex-filter-select" id="lf-splitmode">' + splitOptions + '</select>',
+    '  <select class="ex-filter-select" id="lf-payer" aria-label="결제한 사람">' + payerOptions + '</select>',
     '  <select class="ex-filter-select" id="lf-category">' + catOptions + '</select>',
     '  <select class="ex-filter-select" id="lf-sort">' + sortOptions + '</select>',
     '  <div class="ex-filter-search"><input type="text" id="lf-search" placeholder="내용, 메모, 결제자 검색" value="' + escapeHtml(searchQuery) + '" /></div>',
@@ -1241,6 +1250,14 @@ function listBodyHtml(): string {
         return b.localeCompare(a);
       });
 
+  // 맨 위 총계 — 지금 조건에 맞는 전체(더보기로 안 보이는 것까지)의 합
+  const totalSum = filtered.reduce((acc, e) => acc + (krwOf(e) ?? 0), 0);
+  const unconvertedInList = filtered.filter((e) => krwOf(e) == null).length;
+  const totalHtml =
+    '<div class="ex-list-total"><span class="ex-list-total-label">총계 <em>' + filtered.length + '건</em></span>' +
+    '<span class="ex-list-total-sum">' + fmtKRW(totalSum) + '</span></div>' +
+    (unconvertedInList ? '<div class="ex-list-total-note">원화로 바꾸지 못한 ' + unconvertedInList + '건은 합계에서 빠졌어요</div>' : '');
+
   const groupsHtml = keys.map((key) => {
     const items = groups.get(key)!;
     const groupSum = items.reduce((acc, e) => acc + (krwOf(e) ?? 0), 0);
@@ -1256,7 +1273,7 @@ function listBodyHtml(): string {
     ? '<button type="button" class="ex-loadmore" id="ex-loadmore">더보기 (' + (filtered.length - shown.length) + '건 남음)</button>'
     : '';
 
-  return '<div class="ex-list">' + groupsHtml + '</div>' + moreBtn;
+  return totalHtml + '<div class="ex-list">' + groupsHtml + '</div>' + moreBtn;
 }
 
 function mountListTab(panel: HTMLElement): void {
@@ -1283,6 +1300,11 @@ function bindListTab(panel: HTMLElement): void {
   });
   (panel.querySelector('#lf-splitmode') as HTMLSelectElement)?.addEventListener('change', (ev) => {
     splitModeFilter = (ev.target as HTMLSelectElement).value as SplitModeFilter;
+    listPageSize = 20;
+    refreshListBody(panel);
+  });
+  (panel.querySelector('#lf-payer') as HTMLSelectElement)?.addEventListener('change', (ev) => {
+    payerFilter = (ev.target as HTMLSelectElement).value;
     listPageSize = 20;
     refreshListBody(panel);
   });
@@ -1833,6 +1855,7 @@ export function teardownExpense(): void {
   openCategoryMenu = null;
   statusFilter = 'ALL';
   splitModeFilter = 'ALL';
+  payerFilter = 'ALL';
   categoryFilter = 'ALL';
   sortMode = 'created_desc';
   searchQuery = '';
