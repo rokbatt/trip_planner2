@@ -748,7 +748,7 @@ async function handleTripAnchors(req: VercelRequest, res: VercelResponse) {
 }
 
 
-/* ══════════════════ 3. DAY 세부 계획 (참고용 · 추후 프리미엄) ══════════════════ */
+/* ══════════════════ 3. DAY 세부 계획 (참고용 · 무료 하루 5번, PRO 제한 없음) ══════════════════ */
 
 const DAY_DETAIL_SCHEMA = {
   type: 'OBJECT',
@@ -794,6 +794,28 @@ const DAY_DETAIL_SCHEMA = {
   },
   required: ['overview', 'stops'],
 };
+
+/** 이 DAY 세부 계획의 하루 횟수 — 무료 5번, PRO·관리자는 제한 없음 */
+export const DAY_DETAIL_FREE_DAILY = 5;
+export const DAY_DETAIL_EXCEEDED_MESSAGE = '오늘 이 DAY 세부 계획을 ' + DAY_DETAIL_FREE_DAILY + '번 다 썼어요. 내일 다시 쓰거나, PRO에서는 제한 없이 쓸 수 있어요.';
+
+/** 통과면 true. 로그인 토큰이 없거나 확인·집계가 실패하면 통과한다(다른 상한과 같은 원칙 — 있으면 좋고 없어도 동작) */
+async function spendDayDetailQuota(req: VercelRequest): Promise<boolean> {
+  try {
+    const supabase = makeSupabase();
+    const token = bearerToken(req.headers?.authorization);
+    if (!token || !supabase) return true;
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data?.user?.id) return true;
+    // userPlan: admin·unlimited와 만료 전 PRO는 'pro'
+    if ((await userPlan(supabase, data.user)) === 'pro') return true;
+    const { data: allowed, error: rpcError } = await supabase.rpc('spend_api_quota', { p_user: data.user.id, p_kind: 'day-detail', p_limit: DAY_DETAIL_FREE_DAILY });
+    if (rpcError) return true;
+    return allowed !== false;
+  } catch {
+    return true;
+  }
+}
 
 async function handleDayDetail(req: VercelRequest, res: VercelResponse) {
   const body = (req.body ?? {}) as Record<string, any>;
@@ -870,6 +892,11 @@ async function handleDayDetail(req: VercelRequest, res: VercelResponse) {
     .filter(Boolean)
     .join('\n');
 
+  // 이 DAY 세부 계획 전용 하루 횟수 — 무료 5번, PRO·관리자는 제한 없음(2026-11-29 사용자 결정). 캐시에서 나온 결과는 세지 않는다
+  if (!(await spendDayDetailQuota(req))) {
+    res.status(429).json({ error: DAY_DETAIL_EXCEEDED_MESSAGE, quotaExceeded: true, dayDetailLimit: DAY_DETAIL_FREE_DAILY });
+    return;
+  }
   if (!(await spendDailyQuota(req, 'ai'))) {
     res.status(429).json({ error: QUOTA_EXCEEDED_MESSAGE, quotaExceeded: true });
     return;
