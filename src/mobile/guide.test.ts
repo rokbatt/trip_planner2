@@ -84,3 +84,12 @@ describe('가이드 — 이 기기 저장', () => {
     expect(legStoryKey(l)).toMatch(/^l:/);
   });
 });
+
+describe('무료 샘플(하루 한 곳)', () => {
+  it('오늘 안 읽었거나 바로 그 장소면 열리고, 다른 장소면 잠긴다', async () => {
+    const { canOpenAsSample } = await import('./guide');
+    expect(canOpenAsSample('p:visit:a', null)).toBe(true);
+    expect(canOpenAsSample('p:visit:a', 'p:visit:a')).toBe(true);
+    expect(canOpenAsSample('p:visit:b', 'p:visit:a')).toBe(false);
+  });
+});

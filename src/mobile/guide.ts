@@ -242,6 +242,24 @@ export async function requestLegStory(l: GuideLeg, city: string): Promise<LegRes
 
 type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'err'; message: string; code: string | null };
 
+/** 무료 샘플 — 하루에 장소 이야기 한 곳(서버도 같은 규칙으로 센다). 오늘 읽은 장소의 키를 기기에도 적어 둔다 */
+const SAMPLE_KEY = 'mongsil:guide-sample';
+export function sampleUsedKey(now = new Date()): string | null {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(SAMPLE_KEY) || 'null') as { date: string; key: string } | null;
+    return v && v.date === now.toDateString() ? v.key : null;
+  } catch {
+    return null;
+  }
+}
+function markSampleUsed(key: string): void {
+  try { window.localStorage.setItem(SAMPLE_KEY, JSON.stringify({ date: new Date().toDateString(), key })); } catch { /* 저장소 차단 환경 — 서버가 센다 */ }
+}
+/** 무료 사용자가 이 장소 카드를 열 수 있나 — 오늘 샘플을 안 썼거나, 바로 그 장소를 이미 읽은 경우 */
+export function canOpenAsSample(storyKeyOfCard: string, used: string | null): boolean {
+  return used == null || used === storyKeyOfCard;
+}
+
 const stories = new Map<string, Load<StoryResult>>();
 const legStories = new Map<string, Load<LegResult>>();
 const galleries = new Map<string, string[]>();
@@ -336,6 +354,8 @@ function cardHtml(ctx: GuideCtx, s: TlStop, kind: GuideKind, n: number): string 
   const ld = stories.get(storyKey(s, kind));
   const label = kind === 'food' ? '맛집' : '둘러볼 곳';
   const cached = ld?.state === 'ok' ? ld.data.story.headline : '';
+  // 무료 샘플 — 오늘 아직 안 읽었거나 바로 이 장소를 읽은 경우만 열린다
+  const sampleOk = !ctx.isPro && (canOpenAsSample(storyKey(s, kind), sampleUsedKey()) || !!readStored(ls(), storyKey(s, kind), Date.now()));
   return [
     '<article class="gd-card' + (open ? ' is-open' : '') + (kind === 'food' ? ' is-food' : '') + '">',
     '  <button class="gd-hero" data-gd-open="' + escapeHtml(key) + '" aria-expanded="' + open + '">',
@@ -343,10 +363,10 @@ function cardHtml(ctx: GuideCtx, s: TlStop, kind: GuideKind, n: number): string 
       ? '    <img src="' + escapeHtml(photo) + '" alt="" loading="lazy" referrerpolicy="no-referrer"/>'
       : '    <span class="gd-hero-blank">' + (kind === 'food' ? IC.fork : IC.landmark) + '</span>',
     '    <span class="gd-hero-shade"></span>',
-    '    <span class="gd-hero-top"><span class="gd-no">' + n + '</span><span class="gd-kind">' + (kind === 'food' ? IC.fork : IC.landmark) + label + '</span>' + (ctx.isPro ? '' : lockPill) + '</span>',
-    '    <span class="gd-hero-bottom"><b>' + escapeHtml(s.name) + '</b>' + (cached ? '<em>' + escapeHtml(cached) + '</em>' : '<em>' + (ctx.isPro ? '눌러서 이야기 펼치기' : 'PRO에서 이야기를 볼 수 있어요') + '</em>') + '</span>',
+    '    <span class="gd-hero-top"><span class="gd-no">' + n + '</span><span class="gd-kind">' + (kind === 'food' ? IC.fork : IC.landmark) + label + '</span>' + (ctx.isPro || sampleOk ? '' : lockPill) + '</span>',
+    '    <span class="gd-hero-bottom"><b>' + escapeHtml(s.name) + '</b>' + (cached ? '<em>' + escapeHtml(cached) + '</em>' : '<em>' + (ctx.isPro ? '눌러서 이야기 펼치기' : sampleOk ? '무료 샘플 · 눌러서 읽어 보세요' : 'PRO에서 이야기를 볼 수 있어요') + '</em>') + '</span>',
     '  </button>',
-    open && ctx.isPro
+    open && (ctx.isPro || sampleOk)
       ? '  <div class="gd-body">' + stateHtml(ld, (d) => storyBodyHtml(d, galleries.get(storyKey(s, kind)) ?? []), s.key, kind === 'food' ? '가게 정보를 모으는 중이에요' : '이야기를 모으는 중이에요') + '</div>'
       : '',
     '</article>',
@@ -415,7 +435,7 @@ export function guideTabHtml(ctx: GuideCtx): string {
     return '<section class="gd">' + head + nav + '<div class="mb-day-empty"><p class="mb-day-empty-title">이날은 이야기를 붙일 장소가 없어요</p><p class="mb-day-empty-sub">관광지나 식당을 일정에 담으면 여기서 가이드를 볼 수 있어요.</p></div></section>';
   }
   const lock = !ctx.isPro && ctx.planKnown
-    ? '<button class="gd-pro" data-gd-pro="1"><span>' + IC.lock + '</span><div><b>PRO로 열어 보세요</b><small>역사 · 관람 포인트 · 대표 메뉴 · 가는 길의 숨은 이야기</small></div></button>'
+    ? '<button class="gd-pro" data-gd-pro="1"><span>' + IC.lock + '</span><div><b>PRO로 모두 열어 보세요</b><small>하루 한 곳은 무료로 읽을 수 있어요 · 역사 · 관람 포인트 · 대표 메뉴 · 가는 길 이야기</small></div></button>'
     : '';
   return '<section class="gd">' + head + nav + lock + '<div class="gd-list">' + rows.join('') + '</div></section>';
 }
@@ -439,6 +459,7 @@ async function loadStory(ctx: GuideCtx, s: TlStop, kind: GuideKind, force = fals
       const data = await requestPlaceStory(s, kind, cityOf(ctx));
       stories.set(key, { state: 'ok', data });
       writeStored(ls(), key, data, Date.now());
+      if (!ctx.isPro) markSampleUsed(key);
     } catch (e) {
       const ge = e as GuideError;
       stories.set(key, { state: 'err', message: ge.message, code: ge.code ?? null });
@@ -490,8 +511,16 @@ export function bindGuide(root: HTMLElement, ctx: GuideCtx): void {
   const legs = new Map(guideLegs(day).map((l) => [l.key, l]));
   root.querySelectorAll<HTMLElement>('[data-gd-open]').forEach((b) =>
     b.addEventListener('click', () => {
-      if (!ctx.isPro) { if (ctx.planKnown) ctx.onLocked(); return; }
       const key = b.dataset.gdOpen!;
+      if (!ctx.isPro) {
+        // 무료: 장소 카드는 하루 한 곳 샘플만, 가는 길 이야기는 PRO
+        if (!ctx.planKnown) return;
+        const s0 = key.startsWith('p:') ? day.stops.find((x) => 'p:' + x.key === key) : undefined;
+        const k0 = s0 ? guideKind(s0) : null;
+        // 이미 이 기기에 저장된 글(이전에 읽은 샘플 등)은 다시 읽을 수 있다
+        const stored = s0 && k0 ? readStored<StoryResult>(ls(), storyKey(s0, k0), Date.now()) : null;
+        if (!s0 || !k0 || (!stored && !canOpenAsSample(storyKey(s0, k0), sampleUsedKey()))) { ctx.onLocked(); return; }
+      }
       if (openKey === key) { openKey = null; ctx.rerender(); return; }
       openKey = key;
       if (key.startsWith('p:')) {
