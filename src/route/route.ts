@@ -2297,8 +2297,8 @@ function optimizedOrder(day: RouteDay): { order: string[]; totalMin: number } {
 /* ══════════════ AI 일정 추천 (Gemini) ══════════════ */
 
 /**
- * DAY 세부 계획은 나중에 유료로 돌릴 기능. 지금은 전원 사용 가능하되 UI에 예정임을 표시해 둔다.
- * 결제 게이트를 붙일 땐 이 함수 하나만 바꾸면 되도록 판정을 한 곳에 모아둔다.
+ * DAY 세부 계획은 무료 기능이다(2026-11-29 사용자 결정). 다만 하루 횟수는 서버가 센다 —
+ * 무료 5번, PRO·관리자는 제한 없음(api/ai.ts spendDayDetailQuota). 막히면 서버 안내 문구가 그대로 알림으로 뜬다.
  */
 function canUseDayDetail(): boolean {
   return true;
@@ -3291,7 +3291,7 @@ function renderRightPanel(container: HTMLElement): void {
       ' title="이 DAY의 동선을 보고 장소별 추천 체류시간·팁·예상 예산을 정리해요">' +
       (dayDetailBusy
         ? '<span class="rt-ai-spinner"></span><span>세부 계획 만드는 중…</span>'
-        : IC_NOTE + '<span>이 DAY 세부 계획</span><span class="rt-panel-detail-badge">PRO 예정</span>') +
+        : IC_NOTE + '<span>이 DAY 세부 계획</span>') +
       '</button>',
   ].join('\n');
 

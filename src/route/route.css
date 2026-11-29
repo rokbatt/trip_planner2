@@ -903,10 +903,6 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 .rt-panel-detail:hover:not(:disabled) { border-color: var(--rt-sky); background: #F5FBFE; color: var(--rt-ink); }
 .rt-panel-detail:disabled { opacity: 0.42; cursor: not-allowed; }
 .rt-panel-detail svg { width: 13px; height: 13px; color: var(--rt-blue); }
-.rt-panel-detail-badge {
-  padding: 2px 6px; border-radius: 999px; background: var(--rt-ice);
-  color: var(--rt-blue); font-size: 9px; font-weight: 800; letter-spacing: 0.02em;
-}
 /* "AI 일정 짜기"가 툴바 대신 패널 안(예전 공항 입력 칸 자리)에 올 때 — 툴바에서 쓰던
    .rt-ai-plan-btn(색/아이콘/스피너)은 그대로 두고, 패널 폭에 맞춰 전체 너비로만 넓힌다 */
 .rt-ai-plan-btn-panel {

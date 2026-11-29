@@ -68,3 +68,16 @@ describe('가이드 파서', () => {
     expect(BURST_LIMITS['route-story']).toBeGreaterThan(0);
   });
 });
+
+describe('이 DAY 세부 계획 하루 횟수', () => {
+  it('무료 5번 상수와 안내 문구, 그리고 Gemini를 부르기 전에 센다', async () => {
+    const mod = await import('../../api/ai');
+    expect(mod.DAY_DETAIL_FREE_DAILY).toBe(5);
+    expect(mod.DAY_DETAIL_EXCEEDED_MESSAGE).toContain('5번');
+    expect(mod.DAY_DETAIL_EXCEEDED_MESSAGE).toContain('PRO');
+    const src = (await import('../../api/ai.ts?raw')).default as string;
+    const h = src.slice(src.indexOf('async function handleDayDetail'));
+    expect(h.indexOf('spendDayDetailQuota(req)')).toBeGreaterThan(0);
+    expect(h.indexOf('spendDayDetailQuota(req)')).toBeLessThan(h.indexOf('callGeminiJson('));
+  });
+});
