@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DESTINATIONS, destinationPaths } from './destinations';
-import { destinationFiles, renderDestinationPage, renderHubPage } from './destinationPage';
+import { destinationFiles, josa, renderDestinationPage, renderHubPage } from './destinationPage';
 import { buildSitemap, PUBLIC_PATHS } from './seoFiles';
 import { CURRENCIES } from '../utils/currencies';
 
@@ -29,7 +29,20 @@ describe('목적지 데이터', () => {
       expect(d.landmarks.length, d.slug).toBeGreaterThanOrEqual(5);
       expect(d.areas.length, d.slug).toBeGreaterThanOrEqual(2);
       expect(d.intro.length, d.slug).toBeGreaterThan(40);
+      expect(d.days, d.slug).toHaveLength(3);
+      for (const day of d.days) expect(day.stops.length, d.slug).toBeGreaterThanOrEqual(2);
+      expect(d.tips.length, d.slug).toBeGreaterThanOrEqual(3);
+      expect(d.accent, d.slug).toMatch(/^#[0-9A-F]{6}$/i);
+      expect(d.hook.length, d.slug).toBeGreaterThan(10);
     }
+  });
+});
+
+describe('조사', () => {
+  it('받침에 따라 은/는을 고른다', () => {
+    expect(josa('방콕', '은', '는')).toBe('은');
+    expect(josa('도쿄', '은', '는')).toBe('는');
+    expect(josa('London', '은', '는')).toBe('는');
   });
 });
 
@@ -39,13 +52,19 @@ describe('목적지 페이지', () => {
   it('제목·설명·canonical·BreadcrumbList가 있고 스크립트 실행 코드는 없다', () => {
     for (const d of DESTINATIONS) {
       const html = renderDestinationPage(d, origin);
-      expect(html).toContain(`<title>${d.name} 여행 계획`);
+      expect(html).toContain(`<title>${d.name} 3일 여행 코스`);
       expect(html).toContain(`<link rel="canonical" href="${origin}/travel/${d.slug}/" />`);
       expect(html).toContain('"@type":"BreadcrumbList"');
       expect(html).toContain('<h1>');
       // 실행되는 스크립트는 없어야 한다(JSON-LD 데이터 블록만 허용)
       expect(html.match(/<script(?![^>]*application\/ld\+json)/g)).toBeNull();
     }
+  });
+
+  it('포인트 색은 형식이 맞지 않으면 기본 남색으로 바뀐다(style 속성 주입 방지)', () => {
+    const html = renderDestinationPage({ ...DESTINATIONS[0], accent: 'red;background:url(x)' }, origin);
+    expect(html).toContain('--accent:#0B2A5C');
+    expect(html).not.toContain('url(x)');
   });
 
   it('글자에 들어온 꺾쇠·따옴표는 이스케이프된다', () => {
