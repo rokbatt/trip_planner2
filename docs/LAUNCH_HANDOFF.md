@@ -31,7 +31,7 @@
 | 결제 | **코드 완료, 닫혀 있음 · 유료화 보류(무료 운영, 11-24)** — 포트원 V2(`worker/pay.ts`·`#pro`·`supabase/payments.sql` 실행됨). 포트원 키(`VITE_PORTONE_*`·Secret)가 없어 "결제 준비 중". 약관 유료 조항은 `VITE_PAID_TERMS=on` 전까지 "시행 예정". 설계 `docs/PAYMENT_DESIGN.md`, 운영 `docs/PAYMENT_OPERATIONS.md` |
 | 알림 | 웹 푸시(시험·"어디야?"·현지 저녁 8시 내일 날씨, 기기별 날씨 끄기) |
 | 오류 감지 | 화면 오류 → `client_errors`, 다운 감시용 `/api/health` |
-| 법·약관 | 약관·방침 초안 `draft2`(사업자 정보·위탁 국가 빈칸), 연락처 `help@mongsil2.com`(받기 전용) |
+| 법·약관 | 약관·방침 정식판 `2026-11-v1`(11-30 시행, 운영자 = 개인. 국외 이전 필수 항목·보호책임자·보관 기간 채움, 전원 재동의). 사업자 정보·PG 위탁은 유료화 때. 연락처 `help@mongsil2.com`(받기 전용) |
 
 ## 2. 사용자가 할 일 총정리 (2026-11-24 — 무료 운영 결정 뒤)
 

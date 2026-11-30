@@ -194,6 +194,7 @@
 }
 .lg-table tbody tr:last-child td { border-bottom: 0; }
 .lg-table td:first-child { font-weight: 500; color: #0B2A5C; white-space: nowrap; }
+.lg-table td small { font-size: 11.5px; font-weight: 400; color: #697586; }
 
 /* ── 채워야 하는 빈칸 ──
    실제 값이 정해지지 않은 자리. 눈에 띄게 남겨 두어 공개 전에 반드시 발견되게 한다. */
@@ -239,6 +240,14 @@
   .lg-nav { padding: 0 16px; height: 58px; }
   .lg-navlink { font-size: 12px; padding: 6px 9px; }
   .lg-table { display: block; overflow-x: auto; }
+  /* 칸이 넷인 국외 이전 표는 좁은 화면에서 줄마다 카드로 쌓는다(가로 스크롤 없이 읽게) */
+  .lg-table.lg-stack { overflow: visible; }
+  .lg-stack thead { display: none; }
+  .lg-stack tbody, .lg-stack tr, .lg-stack td { display: block; width: 100%; }
+  .lg-stack tr { padding: 10px 0; border-bottom: 1px dashed var(--al-divider); }
+  .lg-stack td { border-bottom: 0; padding: 3px 14px; white-space: normal; }
+  .lg-stack td::before { content: attr(data-label); display: block; font-size: 11.5px; font-weight: 700; color: #697586; }
+  .lg-stack td:first-child { white-space: normal; }
 }
 
 /* 유료 서비스 조항 — 결제를 열기 전에는 "시행 예정"으로 묶어 보여 준다(legal.ts paid()) */
