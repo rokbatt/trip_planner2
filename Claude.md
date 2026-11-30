@@ -2,6 +2,7 @@
 
 코드를 고치기 전에 읽는다. 아래 원칙과 어긋나는 변경은 하지 않는다. 기능 세부는 코드가 기준이고, 이 문서에는 **코드만 봐서는 알 수 없는 이유·규칙·함정**만 둔다.
 상업화·결제·개시 작업이면 `docs/LAUNCH_HANDOFF.md`(인계)와 `docs/COMMERCIAL_READINESS.md`(체크리스트)도 읽는다.
+**어느 파일을 열지 모르면 `docs/PROJECT_MAP.md`(파일 지도 + 코드 지도 질의법)부터** — 5천 줄짜리 파일(`mobile.ts`·`shortlist.ts`·`route.ts`)은 통째로 읽지 말고 `Grep`으로 줄을 찾아 필요한 곳만 읽는다. 코드 수정은 `/ponytail`(가장 작은 변경)로 한다.
 
 ---
 
@@ -220,7 +221,7 @@ worker/  index.ts(진입·cron) vercelAdapter.ts routes.ts(주소 표) auth.ts n
 api/     각 파일 자립형. ai.ts = Gemini 묶음(body의 kind로 분기: hotel-review, route-plan, day-detail, place-brief,
          doc-digest, doc-qa, photo-spots, place-story, route-story, receipt-read, my-plan, pro-use ...)
 supabase/  *.sql (구문당 한 줄) / MOBILE_SETUP.sql = 모바일 마이그레이션 합본
-docs/    COMMERCIAL_READINESS · LAUNCH_HANDOFF · PAYMENT_DESIGN · PAYMENT_OPERATIONS · CLOUDFLARE_MIGRATION · MOBILE_STRATEGY
+docs/    PROJECT_MAP · COMMERCIAL_READINESS · LAUNCH_HANDOFF · PAYMENT_DESIGN · PAYMENT_OPERATIONS · CLOUDFLARE_MIGRATION · MOBILE_STRATEGY
 ```
 
 ---
