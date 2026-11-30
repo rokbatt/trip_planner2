@@ -7,3 +7,6 @@ dist
 
 # Cloudflare wrangler 로컬 실행 캐시
 .wrangler/
+
+# Graphify 코드 지도 출력(8MB, docs/PROJECT_MAP.md 5장으로 다시 만든다)
+graphify-out/
