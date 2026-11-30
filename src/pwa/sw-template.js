@@ -54,6 +54,9 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__offline-docs/')) return;
+    // 목적지 공개 페이지(/travel/…)는 앱 화면이 아니라 따로 만든 정적 HTML이다. 여기서 가로채면 navigation()이
+    // 이 HTML을 앱 셸('/')로 저장해 버려서 다음 접속 때 앱 대신 이 페이지가 뜬다. 그대로 네트워크에 맡긴다.
+    if (url.pathname.startsWith('/travel/') || url.pathname === '/travel') return;
     if (req.mode === 'navigate') { event.respondWith(navigation(req)); return; }
     if (url.pathname.startsWith('/assets/')) { event.respondWith(cacheFirst(req)); return; }
     if (PRECACHE.includes(url.pathname)) { event.respondWith(staleWhileRevalidate(req)); return; }

@@ -1,8 +1,10 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
-import { resolve } from 'path';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { dirname, resolve } from 'path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
-import { appendSitemapLine, buildSitemap, normalizeOrigin, verificationTags } from './src/seo/seoFiles';
+import { appendSitemapLine, buildSitemap, normalizeOrigin, PUBLIC_PATHS, verificationTags } from './src/seo/seoFiles';
+import { destinationFiles } from './src/seo/destinationPage';
+import { destinationPaths } from './src/seo/destinations';
 
 /**
  * index.html의 `%SITE_URL%`을 실제 배포 주소로 치환한다.
@@ -59,7 +61,13 @@ function seoFilesPlugin(mode: string): Plugin {
     apply: 'build',
     closeBundle() {
       const origin = resolveOrigin(mode);
-      const sitemap = buildSitemap(origin);
+      // 목적지 공개 페이지(/travel/…) — 자바스크립트 없이 읽히는 정적 HTML. 도메인을 몰라도 만든다(canonical만 상대 주소가 된다)
+      for (const f of destinationFiles(origin)) {
+        const out = resolve(__dirname, 'dist', f.file);
+        mkdirSync(dirname(out), { recursive: true });
+        writeFileSync(out, f.html);
+      }
+      const sitemap = buildSitemap(origin, [...PUBLIC_PATHS, ...destinationPaths()]);
       if (!sitemap) return; // 경고는 siteUrlPlugin이 이미 낸다
       writeFileSync(resolve(__dirname, 'dist/sitemap.xml'), sitemap);
       const robotsPath = resolve(__dirname, 'dist/robots.txt');
