@@ -51,7 +51,7 @@ const PRO = PRODUCTS.pro_30d;
  * [이전받는 자(연락처), 위탁 업무(이용 목적), 이전 항목, 이전 국가]
  */
 const SUBPROCESSORS: Array<[string, string, string, string]> = [
-  ['Supabase, Inc.<br><small>supabase.com/privacy</small>', '데이터베이스 · 파일 보관 · 로그인 처리', '1항의 계정 정보와 서비스 이용 중 저장되는 정보 전부, 접속 기록', '인도(뭄바이, AWS ap-south-1 리전)'],
+  ['Supabase, Inc.<br><small>privacy@supabase.com</small>', '데이터베이스 · 파일 보관 · 로그인 처리', '1항의 계정 정보와 서비스 이용 중 저장되는 정보 전부, 접속 기록', '인도(뭄바이, AWS ap-south-1 리전)'],
   ['Cloudflare, Inc.<br><small>privacyquestions@cloudflare.com</small>', '웹사이트 호스팅, 서버 기능 실행, 도메인 관리, 문의 메일 전달', '서비스 요청 내용(로그인 토큰·요청 본문), IP 주소 등 접속 기록, 문의 메일', '미국 등(전 세계 데이터센터)'],
   ['Google LLC<br><small>policies.google.com/privacy</small>', '구글 계정 로그인 확인(OAuth)', '이메일, 이름, 프로필 사진 주소, 계정 식별자', '미국 등'],
   ['Google LLC', '장소 검색, 지도 표시, 이동 시간 계산(Maps · Places · Routes)', '검색어, 장소 좌표, 근처 검색 때의 현재 위치 좌표, IP 주소', '미국 등'],
