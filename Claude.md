@@ -71,7 +71,8 @@
 바꾸기 전에 이유를 알아야 하는 것:
 - `worker/index.ts`: `/api/*` → 핸들러, 매일 정리(`scheduled` 03:00 UTC), 매시 날씨 알림. `run_worker_first`는 `/api/*`만(화면 파일까지 거치면 무료 요청 소모). 없는 주소는 `index.html`(SPA fallback).
 - `placement`를 **도쿄 인근으로 고정**: Gemini가 일부 지역(홍콩 등)의 요청을 "User location is not supported"로 거절한다. 지우면 AI 전체가 멈출 수 있다.
-- 캐시 헤더는 `public/_headers`(겹치면 이어 붙으니 `! Cache-Control`로 지우고 단다).
+- 캐시·보안 헤더는 `public/_headers`(겹치면 이어 붙으니 `! Cache-Control`로 지우고 단다). 기본 보안 헤더(X-Frame-Options·nosniff·Referrer-Policy·Permissions-Policy)는 있고 CSP는 지도·포트원·카카오 확인 뒤에 넣는다.
+- 소스맵은 배포하지 않는다(`vite.config.ts` `build.sourcemap: false`) — 켜면 원본 코드·주석이 공개된다.
 - Worker 안에서 직접 처리하는 주소(12개 한도 회피): `/api/notify`(`worker/notify.ts`, 웹 푸시 `webpush.ts` = VAPID + RFC 8291, 외부 라이브러리 없음), `/api/pay/*`(`worker/pay.ts`).
 - 결제: 웹훅(`/api/pay/webhook`)만 로그인 예외이고 서명(Standard Webhooks)으로 지킨다. **결제 상태는 포트원 API로 다시 조회한 값만 믿고**, 반영·회수는 DB 함수(`grant_pro_pass`·`revoke_pro_pass`)가 한 번만 한다. 금액·기간은 `src/pay/products.ts` 한 곳. 운영에서는 테스트 채널 결제를 거절한다(`PAY_ALLOW_TEST=true`일 때만).
 - 서비스워커는 HTML을 파일로 저장하지 않고, 화면 조각 불러오기에 실패하면 한 번 새로고침한다(`utils/chunkReload.ts`) — 없는 조각도 `index.html`로 대답되기 때문.
@@ -118,6 +119,7 @@
 - `trip_expense_budgets`의 `category='TOTAL'`은 총 예산 sentinel. 외화는 저장 시점에 환율 환산(`amount_krw`+`fx_rate`+`fx_source`). fallback 환율이면 `*`·"참고용", 환산 실패 항목은 합계에서 빠졌다고 밝힌다(3-1).
 - 카테고리 색은 색약 검증을 통과한 **고정 순서 팔레트** — 순서 섞지 말 것.
 - 실시간 갱신은 데이터 표시 영역만 다시 그린다(입력 중인 폼·설정 탭 값 보호).
+- 지출 목록: 맨 위 총계는 **필터에 걸린 전체**(더보기로 가려진 것 포함)의 원화 합계, 환산 없는 항목이 있으면 그렇다고 밝힌다. 구분 필터 = 전체·공동·개인·정산 대기(`isSettleable`)·정산 완료, 상태 필터 = 전체·예정·결제 완료, 결제자 필터(`paid_by`).
 
 ### Documents · Notes · Assistant · Checklist
 - 개인 문서 PIN(4자리)은 **멤버끼리의 칸막이일 뿐 인증이 아니다.** UI에서 실제 보안인 것처럼 표현하지 않는다. 잠금 전엔 PERSONAL을 조회하지 않고, 잠금 후에도 `owner_id`가 본인인 행만 본다. 잠금 상태는 sessionStorage.
@@ -133,7 +135,7 @@
 - **방침은 코드의 사실 기술이다.** 위치·파일·사진·메모·새 외부 API/AI·기기 저장을 건드리면 `src/legal/legal.ts`를 같이 고친다. 방침이 코드와 어긋나는 것 자체가 법 위반.
 
 ### Companion(모바일)
-- 계획 단계는 PC, 여행 중엔 폰. 하단 탭: 일정 · 주변 · 지갑 · **가이드(PRO, `mobile/guide.ts`)** · 일행. 가이드는 장소·구간별 글을 서버가 한 번만 만들어(공유 캐시) 모두가 나눠 쓰고, 이 기기에 30일 저장한다. 가는 길 이야기는 AI가 말한 이름을 브라우저 Places로 **실제 장소로 확인**하고 길에서 350m 안인 것만 남긴다(3-1). 탭·제목 이름은 `GUIDE_*` 상수 한 곳. 스크롤 컨테이너는 `.mb-scroll` 하나(TIMELINE 페이저만 예외).
+- 계획 단계는 PC, 여행 중엔 폰. 하단 탭: 일정 · 주변 · 지갑 · **가이드(PRO, `mobile/guide.ts`)** · 일행. 무료 사용자는 **장소 이야기 하루 1곳 샘플**(서버 `guide-sample` 쿼터 `GUIDE_SAMPLE_DAILY`, 화면은 localStorage `mongsil:guide-sample`) — 샘플은 `recordProUse`에 남기지 않는다(환불 기준 아님). 가는 길 이야기는 PRO만. 가이드는 장소·구간별 글을 서버가 한 번만 만들어(공유 캐시) 모두가 나눠 쓰고, 이 기기에 30일 저장한다. 가는 길 이야기는 AI가 말한 이름을 브라우저 Places로 **실제 장소로 확인**하고 길에서 350m 안인 것만 남긴다(3-1). 탭·제목 이름은 `GUIDE_*` 상수 한 곳. 스크롤 컨테이너는 `.mb-scroll` 하나(TIMELINE 페이저만 예외).
 - 지갑은 `trip_documents`를 읽는다(DOCUMENTS와 같은 자료). 지출은 WALLET을 처음 열 때만 불러온다(3-2). 금액을 못 환산하면 지어내지 않고 "원화 환산 없이 저장돼요"로 밝힌다.
 - 길찾기는 Google Maps 딥링크(`directionsHref`, 비용 0). 출발지는 기본 현재 위치, 상세에서 바꿀 수 있다(`mobile/directions.ts`).
 - 진행 기록(`trip_stop_progress`)은 낙관적 갱신. 날씨는 Open-Meteo(키 없음). GPS 자동 체크인 `mobile/geo.ts`. 오프라인(서류·일정 열람, 누른 기록은 나중에 전송)은 `offline/`.
@@ -141,13 +143,23 @@
 
 ### IDEAS 도구 (지도 보기 · 펜 · 영역 검색 · 그룹)
 - 지도 보기는 우측 게이트 4칸만 지도로 바꾼다(체크인 패널·점선 구분선 유지). 그룹은 맨 위 카드 한 장이 겹침 두께로 보이고, 클릭하면 펼쳐지며 아래에 접기 버튼.
-- 펜·영역 검색은 지도 이벤트가 아니라 **브라우저 포인터 이벤트(캡처 단계)** + `mapPixel.ts` 좌표 변환을 쓴다(`draggable:false`는 휠 확대와 핀 클릭을 막는다). 펜은 `board_drawings`(실시간, 멤버별 고유 색, 거리는 직선거리)이고 PC 전용. 영역 검색은 **PRO 전용**이고 하루 20번, 잠금은 UI 수준이다(브라우저가 Google을 직접 부름 — 서버 강제는 미룸). 사용은 `api_usage` kind `pro`로 기록한다(환불 기준).
+- 펜·영역 검색은 지도 이벤트가 아니라 **브라우저 포인터 이벤트(캡처 단계)** + `mapPixel.ts` 좌표 변환을 쓴다(`draggable:false`는 휠 확대와 핀 클릭을 막는다). 펜은 `board_drawings`(실시간, 멤버별 고유 색, 거리는 직선거리)이고 PC 전용. 영역 검색은 IDEAS 지도와 ROUTE 상단에 있고 **무료 하루 3번 · PRO 20번**(`board/areaSearch.ts`의 `AREA_FREE_DAILY_LIMIT`), 횟수는 이 기기 기준이라 잠금은 UI 수준이다(브라우저가 Google을 직접 부름 — 서버 강제는 미룸). PRO가 무료 몫(3번)을 넘겨 쓰면 `api_usage` kind `pro`로 기록한다(환불 기준).
 - 정보창은 hover로 뜨되 지도 위치를 움직이지 않는다(`disableAutoPan`).
 
 ### 모바일 웹 최적화 (폭 768px 이하)
 - **PC 디자인은 한 픽셀도 바꾸지 않는다**(1280px 스크린샷이 변경 전후 같아야 한다). 모바일 규칙은 전부 `@media (max-width: 768px)` 안에만, 모바일 전용 요소는 PC에서 `display:none`. 기능은 줄이지 않고 터치로 못 하는 조작(끌어 놓기·호버)은 다른 방법으로 대신한다(⋯ 바텀시트, 길게 눌러 끌기 `mobile/reorder.ts`).
 - IDEAS: 탭 바 + 탭 하나만 전체 폭, 상태는 `.bd-layout[data-mtab]` 하나. STAY: 목록이 기본, 지도는 전체 화면으로 같은 mapInstance를 키운다(새로 만들지 않음). ROUTE: 일정 보기↔지도 보기. TIMELINE: 지도 기본 접힘, 장소 상세는 바텀시트.
 - 입력창 글자는 16px(iOS 확대 방지), 주요 버튼 44px.
+
+### 검색 노출(SEO) · 목적지 공개 페이지
+- 앱은 해시 라우터라 검색 로봇이 읽는 공개 면은 랜딩(`/`, `<noscript>` 본문 포함)·`/terms`·`/privacy`와 **목적지 페이지 `/travel/`·`/travel/<slug>/`**뿐이다.
+- 목적지 페이지는 **빌드 때 만드는 정적 HTML**(실행 스크립트 없음, JSON-LD만): 내용 `src/seo/destinations.ts`(20곳 — 3일 코스·명소·동네·팁·도시별 포인트 색), 화면 `src/seo/destinationPage.ts`, 쓰기는 `vite.config.ts`의 `seoFilesPlugin`. 새 도시는 `DESTINATIONS`에 한 항목 → 페이지·허브·사이트맵이 자동으로 따라온다(`destinations.test.ts`가 통화·공항 코드·색·분량 검사).
+- 내용 원칙: 운영 시간·요금·비자처럼 바뀌는 값은 적지 않고 페이지마다 "출발 전 공식 안내 확인"을 둔다(3-1). 말투는 사람 말투, "~로 알려져 있어요" 반복 금지.
+- **서비스워커는 `/travel/`을 가로채지 않는다**(`sw-template.js`) — 가로채면 그 HTML이 앱 셸 `/`로 저장돼 다음 접속에 앱 대신 뜬다.
+- 사이트맵·canonical·og 주소는 빌드 변수 `VITE_SITE_URL`(= `https://www.mongsil2.com`)에서 온다. 소유 확인은 `VITE_GOOGLE_SITE_VERIFICATION`·`VITE_NAVER_SITE_VERIFICATION`(빌드 변수, 바꾸면 재빌드).
+- 사이트 이름 "몽실이"는 `<title>`·`og:site_name`·WebSite JSON-LD 세 곳이 같아야 한다. 검색 결과 로고용으로 SVG와 192px PNG 아이콘을 함께 선언한다.
+- 공개 경로를 지우거나 이름을 바꾸면 이미 색인된 주소가 404가 된다 → 사용자에게 먼저 말한다. `robots.txt`·사이트맵·`noindex`를 건드릴 때도 마찬가지.
+- 등록 현황(2026-11-30): 구글 서치 콘솔(도메인 속성 `mongsil2.com`, 사이트맵 24개 발견, 랜딩 색인됨 — "몽실이" 검색 1위 확인), 네이버 서치어드바이저(사이트 등록·사이트맵·수집 요청).
 
 ### 온보딩 · 가이드 · 도움말 센터
 - 상태는 localStorage `mongsil:onboarding:<userId>`(기기를 바꾸면 처음부터). 닫는 방법(건너뛰기·종료·Esc·이동)에 상관없이 본 것으로 기록. 내용을 크게 바꾸면 `WELCOME_VERSION` / `tourContent.ts`의 각 `version`을 올린다.
@@ -170,7 +182,7 @@
 - 앱에서 `/api/*`는 `fetch`가 아니라 **`utils/apiFetch.ts`의 `apiFetch`**(토큰을 붙임). 토큰이 없으면 Worker 입구(`worker/auth.ts`)가 401(`AUTH_EXEMPT` 예외). 비상시 `API_AUTH=off`.
 - **하루 상한**(`supabase/api_usage.sql`): AI 60(PRO 150) · 장소 검색 40 · 주변 시설 20 · 길찾기 60. **돈이 드는 외부 호출 직전에만** 센다(캐시 결과는 세지 않음). 관리자·지인 예외는 `app_roles`(이메일 + `admin`/`unlimited`). 새 유료 호출은 같은 블록을 복사하고 `dailyQuota.test.ts`에 더한다.
 - **연타 상한**(`supabase/api_burst.sql`, `spend_api_burst`, `api/ai.ts`의 `BURST_LIMITS`): PRO도 3분 안 몰아치기를 막는다. 관리자·unlimited 제외, 오류 시 열어 둔다(fail open). 이 SQL을 안 돌려도 앱은 동작한다.
-- 요금제: 판정은 `api/ai.ts`의 `planFrom`/`userPlan` 한 곳 — `app_roles` admin·unlimited → PRO, `user_plans.plan='pro'`이고 만료 전 → PRO, **표가 없거나 조회 실패면 무료**. 화면 표시는 `kind:'my-plan'`, 실제 허용은 기능마다 서버가 다시 확인. PRO = 30일 이용권. PRO 기능: 어시스턴트 웹 검색(이용권당 100·하루 20), 인생샷 `photo-spots`, 가이드 `place-story`·`route-story`, 영수증 읽기 `receipt-read`(`RECEIPT_AI_ENABLED=true`일 때만, 지금 꺼짐), 지도 영역 검색(무료 하루 3번·PRO 20번). PRO 기능을 쓰면 `recordProUse`/`pro-use`로 `api_usage` kind `pro`에 남긴다(환불 기준). 무료 사용자가 PRO 기능을 누르면 `goPro(feature)`로 `#pro`로 보내고, 돌아왔을 때 요금제는 `planRecheckDue`로 다시 확인한다.
+- 요금제: 판정은 `api/ai.ts`의 `planFrom`/`userPlan` 한 곳 — `app_roles` admin·unlimited → PRO, `user_plans.plan='pro'`이고 만료 전 → PRO, **표가 없거나 조회 실패면 무료**. 화면 표시는 `kind:'my-plan'`, 실제 허용은 기능마다 서버가 다시 확인. PRO = 30일 이용권. PRO 기능: 어시스턴트 웹 검색(이용권당 100·하루 20), 인생샷 `photo-spots`, 가이드 `place-story`·`route-story`(무료는 `place-story` 하루 1곳 샘플), 영수증 읽기 `receipt-read`(`RECEIPT_AI_ENABLED=true`일 때만, 지금 꺼짐), 지도 영역 검색(무료 하루 3번·PRO 20번). 무료에도 열려 있지만 횟수가 다른 것: ROUTE "이 DAY 세부 계획" `day-detail`(무료 하루 5번 `DAY_DETAIL_FREE_DAILY`, PRO 제한 없음, 배지 없음). 무료 횟수 쿼터는 새 SQL 없이 `spend_api_quota`의 kind 문자열(`day-detail`·`guide-sample`)로 센다. PRO 기능을 쓰면 `recordProUse`/`pro-use`로 `api_usage` kind `pro`에 남긴다(환불 기준). 무료 사용자가 PRO 기능을 누르면 `goPro(feature)`로 `#pro`로 보내고, 돌아왔을 때 요금제는 `planRecheckDue`로 다시 확인한다.
 
 ### 비용
 - 비싼 호출: Gemini 검색 그라운딩, Places의 **Enterprise 필드**(평점·사진·영업시간·예약 가능), 사진. 필드 마스크로 등급을 관리하고 목록 단계에선 필수 필드만(주변 탐색 목록은 `isReservable`을 받지 않는다, `exploreApi.ts`).
@@ -193,7 +205,7 @@ Cloudflare Observability(서버) / `utils/errorReport.ts` → `client_errors`(�
 - 요청당 CPU 10ms를 넘는 작업이 생기면 월 $5 유료 플랜을 사용자가 정한다(문서 AI 읽기는 측정 전).
 
 ### 미해결 (해결하면 지운다)
-- 높음: 주소별 "그 여행 멤버인가" 확인 / Vercel 옛 주소(`mongsil2.vercel.app/api/*`) 정리(5단계) / 오류 감지 보강.
+- 높음: 주소별 "그 여행 멤버인가" 확인 / Vercel 옛 주소(`mongsil2.vercel.app/api/*`)·시험 주소(`*.workers.dev`) 정리(5단계) / 오류 감지 보강.
 - 중간: `cache-photo`·`destination-zones` 오류 원인 / 초대 코드(6자리·만료 없음) 강화 / CSP(기본 보안 헤더는 `public/_headers`에 있음) / Places 필드 등급·자동완성 세션 / 자유 입력 캐시의 정리 대상 누락 / 외부 호출 타임아웃(Gemini는 45초 적용, 나머지 api 파일 점검) / 개발 도구 의존성 취약점(vite·vitest — 배포 번들에는 0건) / Google 장소 정보 보관 범위 / `google.maps.Marker` → `AdvancedMarkerElement` / 방콕 외 도시 `stay_zones` 큐레이션 / 영역 검색 서버 강제.
 
 ---
@@ -203,9 +215,10 @@ Cloudflare Observability(서버) / `utils/errorReport.ts` → `client_errors`(�
 ```
 src/  board/ shortlist/ route/ timeline/ mobile/ checklist/ expense/ docs/ assistant/ links/
       workspace/ (게이트 라우팅·사이드바)  onboarding/  legal/  account/  pay/  share/  offline/  pwa/  utils/  types/
+      seo/ (사이트맵·소유 확인·목적지 공개 페이지 생성)
 worker/  index.ts(진입·cron) vercelAdapter.ts routes.ts(주소 표) auth.ts notify.ts webpush.ts pay.ts weatherAlert.ts edgeCache.ts
 api/     각 파일 자립형. ai.ts = Gemini 묶음(body의 kind로 분기: hotel-review, route-plan, day-detail, place-brief,
-         doc-digest, doc-qa, photo-spots, receipt-read, my-plan, pro-use ...)
+         doc-digest, doc-qa, photo-spots, place-story, route-story, receipt-read, my-plan, pro-use ...)
 supabase/  *.sql (구문당 한 줄) / MOBILE_SETUP.sql = 모바일 마이그레이션 합본
 docs/    COMMERCIAL_READINESS · LAUNCH_HANDOFF · PAYMENT_DESIGN · PAYMENT_OPERATIONS · CLOUDFLARE_MIGRATION · MOBILE_STRATEGY
 ```
@@ -221,7 +234,7 @@ docs/    COMMERCIAL_READINESS · LAUNCH_HANDOFF · PAYMENT_DESIGN · PAYMENT_OPE
 - [ ] 새 `api/*.ts`면 `worker/routes.ts`에 등록했는가, 12개 한도·요청당 외부 호출 50번·CPU 10ms를 지키는가(3-7)
 - [ ] 서버 함수·`kind`면 로그인·멤버 확인·입력 제한·타임아웃·일일/연타 상한·외부 원문 비노출을 지켰는가(6장)
 - [ ] 새 키·비밀값이 브라우저(`VITE_`)로 나가지 않는가 / 사용자 입력을 HTML 속성·링크에 넣는다면 이스케이프와 `http(s)` 제한
-- [ ] 공개 페이지를 만들면 `src/seo/seoFiles.ts`의 `PUBLIC_PATHS`에 더했는가
+- [ ] 공개 페이지를 만들면 `src/seo/seoFiles.ts`의 `PUBLIC_PATHS`(목적지는 `destinations.ts`)에 더했는가, 서비스워커가 그 주소를 가로채지 않는가
 - [ ] 개인정보를 새로 모으거나 밖으로 보내는가 → `src/legal/legal.ts`를 먼저 맞춘다
 - [ ] 사람 참조 컬럼·이름 사본 컬럼을 추가했는가 → `delete_my_account.sql` 확인
 - [ ] 기능을 바꿨다면 `tourContent.ts`·`helpContent.ts`가 여전히 사실인가, `data-tour`를 지우지 않았는가
