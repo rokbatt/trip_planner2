@@ -12,18 +12,39 @@ afterEach(() => {
 });
 
 describe('유료 조항 스위치', () => {
-  it('꺼져 있으면: 버전은 그대로(draft2), 유료 조항은 "시행 예정"으로 묶여 보인다', async () => {
+  it('꺼져 있으면: 버전은 정식판(v1), 유료 조항은 "시행 예정"으로 묶여 보인다', async () => {
     vi.stubEnv('VITE_PAID_TERMS', '');
     vi.resetModules();
     const v = await import('./versions');
     const l = await import('./legal');
     expect(v.PAID_TERMS_LIVE).toBe(false);
-    expect(v.TERMS_VERSION).toBe('2026-11-draft2');
+    expect(v.TERMS_VERSION).toBe('2026-11-v1');
     const terms = l.termsHtml();
     expect(terms).toContain('유료 서비스(PRO 이용권 결제)를 시작할 때 적용됩니다.');
     expect(terms).toContain('제12조 (유료 서비스 — PRO 이용권)');
     expect(terms).toContain('제16조 (분쟁의 해결)');
     expect(l.privacyHtml()).toContain('lg-pending');
+    // 결제 전에는 사업자 빈칸 대신 개인 운영자 연락처만 보인다
+    expect(terms).toContain('개인 운영, 사업자등록 전');
+    expect(terms).not.toContain('000-00-00000');
+  });
+
+  it('정식판: 초안 표시·빈칸이 없고, 국외 이전 필수 항목(연락처·항목·거부 방법)과 보호책임자가 있다', async () => {
+    vi.stubEnv('VITE_PAID_TERMS', '');
+    vi.resetModules();
+    const l = await import('./legal');
+    const privacy = l.privacyHtml();
+    const terms = l.termsHtml();
+    // 유료 조항(시행 예정 묶음) 밖에는 빈칸이 없어야 한다
+    const outsidePending = (html: string) => html.replace(/<div class="lg-pending">[\s\S]*?<\/div>\s*(?=<section|<p|<ul|$)/g, '');
+    expect(outsidePending(privacy)).not.toContain('lg-blank');
+    expect(terms).not.toContain('lg-blank');
+    expect(privacy).toContain('이전받는 자(연락처)');
+    expect(privacy).toContain('거부 방법과 효과');
+    expect(privacy).toContain('제28조의8');
+    expect(privacy).toContain('개인정보 보호책임자');
+    expect(privacy).toContain('제37조의2');
+    expect(terms).not.toContain('회사');
   });
 
   it('켜면: 버전이 올라가(재동의) 유료 조항이 본문이 되고, 방침에 결제 기록 5년 보관이 들어간다', async () => {
@@ -32,8 +53,8 @@ describe('유료 조항 스위치', () => {
     const v = await import('./versions');
     const l = await import('./legal');
     expect(v.PAID_TERMS_LIVE).toBe(true);
-    expect(v.TERMS_VERSION).not.toBe('2026-11-draft2');
-    expect(v.PRIVACY_VERSION).not.toBe('2026-11-draft2');
+    expect(v.TERMS_VERSION).not.toBe('2026-11-v1');
+    expect(v.PRIVACY_VERSION).not.toBe('2026-11-v1');
     expect(l.termsHtml()).not.toContain('lg-pending');
     const privacy = l.privacyHtml();
     expect(privacy).not.toContain('lg-pending');

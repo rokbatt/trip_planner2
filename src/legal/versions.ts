@@ -5,8 +5,7 @@
  * 이미 가입한 사용자도 다음 접속 때 동의 창을 다시 보게 된다(account/consent.ts의 게이트).
  * 오타 수정처럼 의미가 안 바뀌는 고침에는 올리지 않는다.
  *
- * ⚠️ 지금 두 문서는 아직 법률 검토 전 초안이다(legal.ts 상단 참고). 정식 문서로 확정하면
- *    이 값을 반드시 올려서, "초안에 동의한 기록"이 "정식 문서에 동의한 기록"으로 오해되지 않게 한다.
+ * 2026-11-30 초안(draft2)을 정식판(v1)으로 확정하면서 값을 올렸다 — 초안에 동의한 사람도 다음 접속 때 정식판에 다시 동의한다.
  *
  * legal.ts(문서 본문)는 지연 로드되는 큰 청크라, 로그인 화면이 이 값만 쓰려고 그걸 끌어오지
  * 않도록 상수를 따로 둔다.
@@ -21,8 +20,8 @@
  */
 export const PAID_TERMS_LIVE = (import.meta.env?.VITE_PAID_TERMS ?? '') === 'on';
 
-export const TERMS_VERSION = PAID_TERMS_LIVE ? '2026-12-paid1' : '2026-11-draft2';
-export const PRIVACY_VERSION = PAID_TERMS_LIVE ? '2026-12-paid1' : '2026-11-draft2';
+export const TERMS_VERSION = PAID_TERMS_LIVE ? '2026-12-paid1' : '2026-11-v1';
+export const PRIVACY_VERSION = PAID_TERMS_LIVE ? '2026-12-paid1' : '2026-11-v1';
 
 /** 동의 창에 나오는 항목 — 법이 "각각 따로" 받으라고 하는 것들을 한 줄씩 나눠 둔다. */
 export interface ConsentItem {
