@@ -718,6 +718,18 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 .rt-panel-menu button:hover { background: #FDEEEC; }
 .rt-panel-menu button svg { width: 13px; height: 13px; }
 
+/* 요약·버튼 박스 — 맨 위 가운데 손잡이로 접기/펼치기 */
+.rt-panel-foot { flex-shrink: 0; display: flex; flex-direction: column; border-top: var(--rt-dash); }
+.rt-panel-foot-toggle {
+  align-self: center; width: 44px; height: 18px; margin: 2px 0 0; padding: 0; border: none; background: none;
+  color: var(--rt-ink-3); cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 9px;
+}
+.rt-panel-foot-toggle:hover { background: var(--rt-mist); color: var(--rt-ink); }
+.rt-panel-foot-toggle svg { width: 14px; height: 14px; transform: rotate(90deg); transition: transform 200ms ease; }
+.rt-panel-foot.is-collapsed .rt-panel-foot-toggle svg { transform: rotate(-90deg); }
+.rt-panel-foot.is-collapsed .rt-panel-foot-body { display: none; }
+.rt-panel-foot .rt-panel-summary { border-top: none; }
+
 /* 하루를 숙소로 마무리하는 줄 */
 .rt-panel-return {
   display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 10px 12px;
@@ -749,7 +761,7 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 .rt-panel-stop {
   position: relative;
   display: grid; grid-template-columns: 26px 1fr auto auto; align-items: center;
-  gap: 8px; min-height: 44px; padding: 7px 6px 10px 7px; border-radius: 12px;
+  gap: 8px; min-height: 38px; padding: 5px 6px 7px 7px; border-radius: 12px;
   border-bottom: var(--rt-dash);
   cursor: grab;
   transition: background var(--rt-ease), box-shadow var(--rt-ease), transform var(--rt-ease);
@@ -807,7 +819,7 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 .rt-panel-remove-spacer { grid-column: 4; width: 18px; }
 
 .rt-panel-memo-row {
-  grid-column: 2 / span 3; display: flex; align-items: center; gap: 6px; margin-top: 1px;
+  grid-column: 2 / span 3; display: flex; align-items: center; gap: 6px; margin-top: 0;
 }
 .rt-panel-memo {
   flex: 1; min-width: 0; border: none; background: none; outline: none; cursor: text;

@@ -38,7 +38,7 @@
  */
 
 import { purposeLabel } from '../route/planModel';
-import { purposeColor, autoMealColor } from '../utils/purposeTone';
+import { purposeColor, autoMealPurpose } from '../utils/purposeTone';
 import { supabase } from '../supabase';
 import { store } from '../store';
 import { navigate } from '../router';
@@ -3034,19 +3034,20 @@ function focusExMarker(id: string): void {
 }
 
 /** 목록 번호 배지를 지도 마커와 같은 색으로 — 출발·도착·숙소 들르기는 채운 원, 경유지는 흰 원 + 색 테두리 */
-/** 식사 시간대에 도착하는 식당·카페의 끼니 색(경유지만) — 정류지 key → 색. 지도·목록이 같은 색을 쓰게 한 번만 계산 */
+/** 식사 시간대에 도착하는 식당·카페의 목적 값('meal:<끼니>', 경유지만) — 정류지 key → 값. 지도·목록이 같게 한 번만 계산 */
 function mealColorsOf(day: TlDay, pins: TlStop[], arriveMin: number[]): Map<string, string> {
   const out = new Map<string, string>();
   pins.forEach((s, k) => {
-    const c = autoMealColor(stopRole(k, pins.length), mealSlotOfStop(s, arriveMin[day.stops.indexOf(s)]));
+    const c = autoMealPurpose(stopRole(k, pins.length), mealSlotOfStop(s, arriveMin[day.stops.indexOf(s)]));
     if (c) out.set(s.key, c);
   });
   return out;
 }
 
-function mapNumStyle(s: TlStop, role: ReturnType<typeof stopRole>, mealColor?: string): string {
-  const c = s.purpose ? purposeColor(s.purpose) : mealColor ?? stopRoleColor(role);
-  return s.purpose || mealColor || role !== 'mid'
+function mapNumStyle(s: TlStop, role: ReturnType<typeof stopRole>, autoPurpose?: string): string {
+  const purpose = s.purpose || autoPurpose;
+  const c = purpose ? purposeColor(purpose) : stopRoleColor(role);
+  return purpose || role !== 'mid'
     ? 'background:' + c + ';color:#FFFFFF'
     : 'background:#FFFFFF;color:' + c + ';box-shadow:inset 0 0 0 2px ' + c;
 }
@@ -3076,7 +3077,7 @@ function drawMapMarkers(day: TlDay, legs: DaySchedule['legs'], mealColors: Map<s
     const marker: any = new g.maps.Marker({
       position: pos,
       map: mapInstance,
-      icon: svgMarkerIcon(g, routeStopMarker({ role, color: mealColors.get(s.key), filled: mealColors.has(s.key), catIcon: MAP_CAT_ICON[s.cat], num: k + 1, purpose: s.purpose, scale: 1 })),
+      icon: svgMarkerIcon(g, routeStopMarker({ role, catIcon: MAP_CAT_ICON[s.cat], num: k + 1, purpose: s.purpose ?? mealColors.get(s.key), scale: 1 })),
       title: s.name,
       zIndex: role !== 'mid' ? 300 : 10 + k,
     });

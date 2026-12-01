@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { purposeKind, purposeColor, PURPOSE_COLOR, MEAL_COLOR, autoMealColor, colorAlpha, colorOnWhite, purposeRowVars, purposeTimelineVars } from './purposeTone';
+import { purposeKind, purposeColor, PURPOSE_COLOR, MEAL_COLOR, autoMealPurpose, colorAlpha, colorOnWhite, purposeRowVars, purposeTimelineVars } from './purposeTone';
 import { mealPurpose, freePurpose, RETURN_PURPOSE, MEAL_SLOTS, FREE_KINDS } from '../route/planModel';
 import { ROUTE_LINE_COLOR, ROUTE_LINE_CASING, START_GREEN, END_RED, STOP_RING } from './routeMapStyle';
 
@@ -58,12 +58,13 @@ describe('색', () => {
     MEAL_SLOTS.forEach((s) => expect(purposeColor(mealPurpose(s))).toBe(MEAL_COLOR[s]));
   });
 
-  it('autoMealColor: 경유지만 끼니 색, 출발·도착 핀과 식사 아닌 곳은 그대로', () => {
-    expect(autoMealColor('mid', 'lunch')).toBe(MEAL_COLOR.lunch);
-    expect(autoMealColor('mid', null)).toBeUndefined();
-    expect(autoMealColor('start', 'lunch')).toBeUndefined();
-    expect(autoMealColor('end', 'dinner')).toBeUndefined();
+  it('autoMealPurpose: 경유지만 meal 목적 값, 출발·도착 핀과 식사 아닌 곳은 null', () => {
+    expect(autoMealPurpose('mid', 'lunch')).toBe(mealPurpose('lunch'));
+    expect(autoMealPurpose('mid', null)).toBeNull();
+    expect(autoMealPurpose('start', 'lunch')).toBeNull();
+    expect(autoMealPurpose('end', 'dinner')).toBeNull();
   });
+
 });
 
 describe('색 변환', () => {

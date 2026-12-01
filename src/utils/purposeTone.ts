@@ -8,7 +8,7 @@
  * 지도 선(파랑)·출발(초록)·도착(빨강)·검색 결과(청록)·후보(옅은 파랑)와 안 겹치는 색만 쓴다.
  */
 
-import { mealSlotOf, freeKindOf, type MealSlot } from '../route/planModel';
+import { mealSlotOf, freeKindOf, mealPurpose, type MealSlot } from '../route/planModel';
 
 export type PurposeKind = 'lodging' | 'meal' | 'cafe' | 'shop' | 'rest';
 
@@ -41,11 +41,11 @@ export function purposeColor(purpose: string | null | undefined): string {
 }
 
 /**
- * 실제 식당·카페가 식사 시간대에 도착하면 그 끼니 색 — 중간 경유지(번호 원)만. 출발·도착 핀은
- * 초록·빨강이 우선이라 null(그대로). 목적 스탑은 자기 종류 색이 있어서 호출하지 않는다.
+ * 실제 식당·카페가 식사 시간대에 도착하면, 장소 미정 식사 자리와 똑같이 그리기 위한 목적 값('meal:<끼니>').
+ * 중간 경유지만 — 출발·도착 핀은 초록·빨강이 우선이라 null(그대로).
  */
-export function autoMealColor(role: string, slot: MealSlot | null): string | undefined {
-  return role === 'mid' && slot ? MEAL_COLOR[slot] : undefined;
+export function autoMealPurpose(role: string, slot: MealSlot | null): string | null {
+  return role === 'mid' && slot ? mealPurpose(slot) : null;
 }
 
 function rgb(hex: string): [number, number, number] {
@@ -67,11 +67,7 @@ export function colorOnWhite(hex: string, amount: number): string {
 
 /** 우측 패널 줄에 인라인으로 넣는 CSS 변수 — route.css의 .rt-panel-stop-revisit이 읽는다 */
 export function purposeRowVars(purpose: string | null | undefined): string {
-  return colorRowVars(purposeColor(purpose));
-}
-
-/** 같은 변수를 색 하나로 — 식사 시간대 식당·카페 줄도 장소 미정 식사 줄과 같은 모양으로 칠한다 */
-export function colorRowVars(c: string): string {
+  const c = purposeColor(purpose);
   return '--rv:' + c + ';--rv-5:' + colorAlpha(c, 0.05) + ';--rv-9:' + colorAlpha(c, 0.09) + ';--rv-10:' + colorAlpha(c, 0.1) + ';--rv-25:' + colorAlpha(c, 0.25);
 }
 

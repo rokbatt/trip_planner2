@@ -62,7 +62,7 @@ import {
   ROUTE_LINE_CASING,
 } from '../utils/routeMapStyle';
 import type { LatLngLit, StopRole } from '../utils/routeMapStyle';
-import { purposeColor, purposeRowVars, colorRowVars, autoMealColor } from '../utils/purposeTone';
+import { purposeColor, purposeRowVars, autoMealPurpose } from '../utils/purposeTone';
 import { requestDayOrder, requestTripAnchors, requestDayDetail } from './aiPlan';
 import type { AiPlanPlace, AiDayDetailResult, AnchorMode, TripAnchor } from './aiPlan';
 import {
@@ -3177,15 +3177,18 @@ function renderRightPanel(container: HTMLElement): void {
     const isAirport = isAirportAnchorPlace(p);
     const isAnchor = isBasecamp || isAirport; // 삭제는 금지하되, 순서는 자유롭게 바꿀 수 있음
     const revisitPurpose = lodgingRevisitPurpose.get(p.id) ?? null;
-    if (!revisitPurpose) displayNum += 1;
+    const role = stopRole(i, stops.length);
+    // 식사 시간대에 도착하는 식당·카페는 "장소 미정 식사"와 똑같은 카드(끼니 색 배경·채운 원·식사 아이콘)로 —
+    // 번호는 숙소 들르기·식사 자리처럼 매기지 않고 다음 장소가 이어받는다
+    const autoPurpose = revisitPurpose ? null : autoMealPurpose(role, detectMealSlot(p, hhmmToMin(times[i])));
+    const stylePurpose = revisitPurpose ?? autoPurpose;
+    if (!stylePurpose) displayNum += 1;
     const memo = memoStore.get(p.id) ?? '';
     const highlighted = p.id === highlightedPlaceId;
-    const role = stopRole(i, stops.length);
     // 목적 스탑(숙소 들르기·식사·카페 등)은 종류별 색 — 지도 마커·TIMELINE·휴대폰과 같은 purposeTone 기준
-    const mealColor = revisitPurpose ? undefined : autoMealColor(role, detectMealSlot(p, hhmmToMin(times[i])));
-    const cardColor = revisitPurpose ? purposeColor(revisitPurpose) : mealColor ?? stopRoleColor(role);
+    const cardColor = stylePurpose ? purposeColor(stylePurpose) : stopRoleColor(role);
     // 지도 마커와 같은 모양 — 출발·도착·목적 스탑은 색을 채운 원 + 흰 글자, 중간 경유지는 흰 원 + 색 테두리·숫자
-    const badgeStyle = revisitPurpose || mealColor || role !== 'mid'
+    const badgeStyle = stylePurpose || role !== 'mid'
       ? 'background:' + cardColor + ';color:#FFFFFF'
       : 'background:#FFFFFF;color:' + cardColor + ';box-shadow:inset 0 0 0 2px ' + cardColor;
 
@@ -3201,10 +3204,10 @@ function renderRightPanel(container: HTMLElement): void {
       [
         // 앵커(숙소/공항)도 이제 순서를 자유롭게 바꿀 수 있다 — draggable="false"였던 고정을 풂.
         // "순서 정리" 버튼(optimizedOrder)을 누르면 그때만 다시 양 끝으로 고정된다.
-        '<div class="rt-panel-stop' + (highlighted ? ' rt-highlighted' : '') + (revisitPurpose || mealColor ? ' rt-panel-stop-revisit' : '') +
-          '"' + (revisitPurpose ? ' style="' + purposeRowVars(revisitPurpose) + '"' : mealColor ? ' style="' + colorRowVars(mealColor) + '"' : '') +
+        '<div class="rt-panel-stop' + (highlighted ? ' rt-highlighted' : '') + (stylePurpose ? ' rt-panel-stop-revisit' : '') +
+          '"' + (stylePurpose ? ' style="' + purposeRowVars(stylePurpose) + '"' : '') +
           ' draggable="true" data-place-id="' + p.id + '" title="드래그해서 순서 바꾸기">',
-        '  <span class="rt-panel-badge" style="' + badgeStyle + '">' + (revisitPurpose ? purposeMapIcon(revisitPurpose) : displayNum) + '</span>',
+        '  <span class="rt-panel-badge" style="' + badgeStyle + '">' + (stylePurpose ? purposeMapIcon(stylePurpose) : displayNum) + '</span>',
         '  <div class="rt-panel-name-col"><div class="rt-panel-name">' + escapeHtml(p.name) + '</div><div class="rt-panel-sub">' +
           escapeHtml(revisitPurpose ? purposeLabel(revisitPurpose) ?? '잠깐 들르기 · ' + revisitPurpose : p.category || (isBasecamp ? '숙소' : '')) + '</div></div>',
         timeOrDwellHtml,
@@ -3274,6 +3277,11 @@ function renderRightPanel(container: HTMLElement): void {
           '</div>',
         ].join(''),
     '</div>',
+    // 이동시간·교통비 요약 ~ 세부 계획 버튼까지 한 박스 — 맨 위 가운데 손잡이로 접으면 일정 목록이 더 길게 보인다
+    '<div class="rt-panel-foot' + (panelFootCollapsed ? ' is-collapsed' : '') + '" id="rt-panel-foot">',
+    '  <button type="button" class="rt-panel-foot-toggle" id="rt-panel-foot-toggle" aria-expanded="' + !panelFootCollapsed + '"' +
+      ' title="' + (panelFootCollapsed ? '요약·버튼 펼치기' : '요약·버튼 접기') + '" aria-label="요약·버튼 접기/펼치기">' + IC_CHEVRON + '</button>',
+    '  <div class="rt-panel-foot-body">',
     '<div class="rt-panel-summary">',
     '  <div class="rt-panel-summary-item"><div class="rt-panel-summary-label">총 이동시간</div><div class="rt-panel-summary-value">' + fmtMin(s.totalMin) + '</div></div>',
     '  <div class="rt-panel-summary-item"><div class="rt-panel-summary-label">총 이동거리</div><div class="rt-panel-summary-value">' + totalKm.toFixed(1) + 'km</div></div>',
@@ -3305,6 +3313,8 @@ function renderRightPanel(container: HTMLElement): void {
         ? '<span class="rt-ai-spinner"></span><span>세부 계획 만드는 중…</span>'
         : IC_NOTE + '<span>이 DAY 세부 계획</span>') +
       '</button>',
+    '  </div>',
+    '</div>',
   ].join('\n');
 
   bindRightPanelEvents(container, el);
@@ -3336,7 +3346,20 @@ function addReturnToLodging(container: HTMLElement): void {
   void syncPlan();
 }
 
+const PANEL_FOOT_KEY = 'rt-panel-foot-collapsed';
+let panelFootCollapsed = (() => {
+  try { return localStorage.getItem(PANEL_FOOT_KEY) === '1'; } catch { return false; }
+})();
+
 function bindRightPanelEvents(container: HTMLElement, el: HTMLElement): void {
+  el.querySelector('#rt-panel-foot-toggle')?.addEventListener('click', (e) => {
+    panelFootCollapsed = !panelFootCollapsed;
+    try { localStorage.setItem(PANEL_FOOT_KEY, panelFootCollapsed ? '1' : '0'); } catch { /* 저장 못 해도 이번 화면에선 접힌다 */ }
+    const btn = e.currentTarget as HTMLElement;
+    el.querySelector('#rt-panel-foot')?.classList.toggle('is-collapsed', panelFootCollapsed);
+    btn.setAttribute('aria-expanded', String(!panelFootCollapsed));
+    btn.title = panelFootCollapsed ? '요약·버튼 펼치기' : '요약·버튼 접기';
+  });
   el.querySelector('#rt-panel-add-return')?.addEventListener('click', () => addReturnToLodging(container));
   el.querySelector('#rt-ai-plan')?.addEventListener('click', () => openAiPlanNotesModal(container));
   el.querySelector('#rt-legs-real-btn')?.addEventListener('click', (e) => {
@@ -3807,10 +3830,10 @@ function drawRouteOnMap(refit: boolean): void {
     const isBasecamp = isBasecampPlace(p, dayIndex);
     // 그날의 첫(출발)·마지막(도착) 정류지만 핀, 그 사이는 원
     const role = stopRole(i, stops.length);
-    // 식사 시간대(아침·점심·저녁)에 도착하는 식당·카페는 끼니 색 — 목적 스탑은 자기 종류 색이 따로 있다
-    const mealColor = lodgingRevisitPurpose.has(p.id) ? undefined : autoMealColor(role, detectMealSlot(p, hhmmToMin(mapTimes[i])));
-    const baseColor = mealColor ?? stopRoleColor(role);
-    if (!lodgingRevisitPurpose.has(p.id)) mapDisplayNum += 1;
+    const baseColor = stopRoleColor(role);
+    // 식사 시간대에 도착하는 식당·카페는 우측 패널처럼 식사 자리와 같은 마커(끼니 색 + 식사 아이콘, 번호 없음)
+    const autoPurpose = lodgingRevisitPurpose.has(p.id) ? null : autoMealPurpose(role, detectMealSlot(p, hhmmToMin(mapTimes[i])));
+    if (!lodgingRevisitPurpose.has(p.id) && !autoPurpose) mapDisplayNum += 1;
     // 어떤 장소를 클릭/호버하면 그 장소(current)와 바로 이전 정류지(adjacent)만 강조하고,
     // 나머지는 전부 회색으로 물러난다 — "그 장소로 가는 구간 + 이전 장소만" 강조라는 원칙.
     // 아무것도 선택하지 않았으면 각자의 정체성 색 그대로.
@@ -3828,7 +3851,7 @@ function drawRouteOnMap(refit: boolean): void {
       highlighted: p.id === focusId,
       phase,
       baseColor,
-      mealFilled: !!mealColor,
+      autoPurpose,
     });
     marker.addListener('click', () => handlePinClick(g, p));
     mapMarkers.push(marker);
@@ -4362,8 +4385,8 @@ interface MarkerOpts {
   highlighted?: boolean;
   phase?: StopPhase;
   baseColor?: string;
-  /** 식사 시간대 식당·카페 — 번호 원을 색으로 채운다 */
-  mealFilled?: boolean;
+  /** 식사 시간대 식당·카페 — 장소 미정 식사와 같은 목적 마커로 그린다('meal:<끼니>') */
+  autoPurpose?: string | null;
   /** 이미 다른 DAY에 담은 후보 — 회색 + 체크 배지 */
   otherDay?: boolean;
 }
@@ -4394,7 +4417,7 @@ function buildMarkerV2(g: any, p: Place, opts: MarkerOpts): any {
   const phase: StopPhase = opts.phase ?? 'plain';
   const scale = (opts.highlighted ? 1.18 : 1) * pinZoomScale();
   const pad = opts.highlighted ? 26 : 6;
-  const purpose = opts.included && lodgingRevisitPurpose.has(p.id) ? lodgingRevisitPurpose.get(p.id) ?? '' : null;
+  const purpose = opts.included && lodgingRevisitPurpose.has(p.id) ? lodgingRevisitPurpose.get(p.id) ?? '' : opts.included ? opts.autoPurpose ?? null : null;
 
   let body: string;
   let w: number;
@@ -4408,7 +4431,6 @@ function buildMarkerV2(g: any, p: Place, opts: MarkerOpts): any {
     const m = routeStopMarker({
       role,
       color: phaseColor(phase, opts.baseColor ?? stopRoleColor(role)),
-      filled: opts.mealFilled,
       catIcon: meta.icon,
       num: opts.num,
       purpose,
