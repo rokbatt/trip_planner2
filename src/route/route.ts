@@ -62,7 +62,7 @@ import {
   ROUTE_LINE_CASING,
 } from '../utils/routeMapStyle';
 import type { LatLngLit, StopRole } from '../utils/routeMapStyle';
-import { purposeColor, purposeRowVars, autoMealColor } from '../utils/purposeTone';
+import { purposeColor, purposeRowVars, colorRowVars, autoMealColor } from '../utils/purposeTone';
 import { requestDayOrder, requestTripAnchors, requestDayDetail } from './aiPlan';
 import type { AiPlanPlace, AiDayDetailResult, AnchorMode, TripAnchor } from './aiPlan';
 import {
@@ -3185,7 +3185,7 @@ function renderRightPanel(container: HTMLElement): void {
     const mealColor = revisitPurpose ? undefined : autoMealColor(role, detectMealSlot(p, hhmmToMin(times[i])));
     const cardColor = revisitPurpose ? purposeColor(revisitPurpose) : mealColor ?? stopRoleColor(role);
     // 지도 마커와 같은 모양 — 출발·도착·목적 스탑은 색을 채운 원 + 흰 글자, 중간 경유지는 흰 원 + 색 테두리·숫자
-    const badgeStyle = revisitPurpose || role !== 'mid'
+    const badgeStyle = revisitPurpose || mealColor || role !== 'mid'
       ? 'background:' + cardColor + ';color:#FFFFFF'
       : 'background:#FFFFFF;color:' + cardColor + ';box-shadow:inset 0 0 0 2px ' + cardColor;
 
@@ -3201,8 +3201,8 @@ function renderRightPanel(container: HTMLElement): void {
       [
         // 앵커(숙소/공항)도 이제 순서를 자유롭게 바꿀 수 있다 — draggable="false"였던 고정을 풂.
         // "순서 정리" 버튼(optimizedOrder)을 누르면 그때만 다시 양 끝으로 고정된다.
-        '<div class="rt-panel-stop' + (highlighted ? ' rt-highlighted' : '') + (revisitPurpose ? ' rt-panel-stop-revisit' : '') +
-          '"' + (revisitPurpose ? ' style="' + purposeRowVars(revisitPurpose) + '"' : '') +
+        '<div class="rt-panel-stop' + (highlighted ? ' rt-highlighted' : '') + (revisitPurpose || mealColor ? ' rt-panel-stop-revisit' : '') +
+          '"' + (revisitPurpose ? ' style="' + purposeRowVars(revisitPurpose) + '"' : mealColor ? ' style="' + colorRowVars(mealColor) + '"' : '') +
           ' draggable="true" data-place-id="' + p.id + '" title="드래그해서 순서 바꾸기">',
         '  <span class="rt-panel-badge" style="' + badgeStyle + '">' + (revisitPurpose ? purposeMapIcon(revisitPurpose) : displayNum) + '</span>',
         '  <div class="rt-panel-name-col"><div class="rt-panel-name">' + escapeHtml(p.name) + '</div><div class="rt-panel-sub">' +
@@ -3828,6 +3828,7 @@ function drawRouteOnMap(refit: boolean): void {
       highlighted: p.id === focusId,
       phase,
       baseColor,
+      mealFilled: !!mealColor,
     });
     marker.addListener('click', () => handlePinClick(g, p));
     mapMarkers.push(marker);
@@ -4361,6 +4362,8 @@ interface MarkerOpts {
   highlighted?: boolean;
   phase?: StopPhase;
   baseColor?: string;
+  /** 식사 시간대 식당·카페 — 번호 원을 색으로 채운다 */
+  mealFilled?: boolean;
   /** 이미 다른 DAY에 담은 후보 — 회색 + 체크 배지 */
   otherDay?: boolean;
 }
@@ -4405,6 +4408,7 @@ function buildMarkerV2(g: any, p: Place, opts: MarkerOpts): any {
     const m = routeStopMarker({
       role,
       color: phaseColor(phase, opts.baseColor ?? stopRoleColor(role)),
+      filled: opts.mealFilled,
       catIcon: meta.icon,
       num: opts.num,
       purpose,

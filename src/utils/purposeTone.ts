@@ -67,7 +67,11 @@ export function colorOnWhite(hex: string, amount: number): string {
 
 /** 우측 패널 줄에 인라인으로 넣는 CSS 변수 — route.css의 .rt-panel-stop-revisit이 읽는다 */
 export function purposeRowVars(purpose: string | null | undefined): string {
-  const c = purposeColor(purpose);
+  return colorRowVars(purposeColor(purpose));
+}
+
+/** 같은 변수를 색 하나로 — 식사 시간대 식당·카페 줄도 장소 미정 식사 줄과 같은 모양으로 칠한다 */
+export function colorRowVars(c: string): string {
   return '--rv:' + c + ';--rv-5:' + colorAlpha(c, 0.05) + ';--rv-9:' + colorAlpha(c, 0.09) + ';--rv-10:' + colorAlpha(c, 0.1) + ';--rv-25:' + colorAlpha(c, 0.25);
 }
 

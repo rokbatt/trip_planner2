@@ -3046,7 +3046,7 @@ function mealColorsOf(day: TlDay, pins: TlStop[], arriveMin: number[]): Map<stri
 
 function mapNumStyle(s: TlStop, role: ReturnType<typeof stopRole>, mealColor?: string): string {
   const c = s.purpose ? purposeColor(s.purpose) : mealColor ?? stopRoleColor(role);
-  return s.purpose || role !== 'mid'
+  return s.purpose || mealColor || role !== 'mid'
     ? 'background:' + c + ';color:#FFFFFF'
     : 'background:#FFFFFF;color:' + c + ';box-shadow:inset 0 0 0 2px ' + c;
 }
@@ -3076,7 +3076,7 @@ function drawMapMarkers(day: TlDay, legs: DaySchedule['legs'], mealColors: Map<s
     const marker: any = new g.maps.Marker({
       position: pos,
       map: mapInstance,
-      icon: svgMarkerIcon(g, routeStopMarker({ role, color: mealColors.get(s.key), catIcon: MAP_CAT_ICON[s.cat], num: k + 1, purpose: s.purpose, scale: 1 })),
+      icon: svgMarkerIcon(g, routeStopMarker({ role, color: mealColors.get(s.key), filled: mealColors.has(s.key), catIcon: MAP_CAT_ICON[s.cat], num: k + 1, purpose: s.purpose, scale: 1 })),
       title: s.name,
       zIndex: role !== 'mid' ? 300 : 10 + k,
     });
