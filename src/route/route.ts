@@ -3560,6 +3560,29 @@ function refreshAll(container: HTMLElement, opts: { refit: boolean } = { refit: 
 const AERO_BLUE = '#79BEFC';
 const CANDIDATE_BLUE = '#B1D8FD';
 const CANDIDATE_ICON = '#2C64AE';
+// 이미 다른 DAY에 담은 장소 — 회색 핀 + 체크 배지로 "담았던 곳"임을 알린다(주변 검색·후보 핀 공통)
+const ADDED_PIN = '#CBD2DC';
+const ADDED_ICON = '#5B6575';
+const ADDED_BADGE = '#475569';
+
+/** 이 장소를 담은 다른 DAY의 번호(1부터). 지금 보는 DAY에 이미 있거나 어디에도 없으면 null */
+function otherDayNumberOf(placeId: string): number | null {
+  const cur = activeDay();
+  if (cur.stopIds.includes(placeId)) return null;
+  const i = days.findIndex((d) => d.id !== cur.id && d.stopIds.includes(placeId));
+  return i >= 0 ? i + 1 : null;
+}
+
+/** 핀 머리 오른쪽 위에 다는 작은 체크 배지 */
+function addedBadgeSvg(cx: number, cy: number, r: number): string {
+  const bx = cx + r * 0.78;
+  const by = cy - r * 0.78;
+  const br = r * 0.46;
+  const k = br * 0.5;
+  return '<circle cx="' + bx + '" cy="' + by + '" r="' + br + '" fill="' + ADDED_BADGE + '" stroke="#FFFFFF" stroke-width="1.5"/>' +
+    '<path d="M' + (bx - k * 0.9) + ' ' + by + ' L' + (bx - k * 0.2) + ' ' + (by + k * 0.7) + ' L' + (bx + k) + ' ' + (by - k * 0.7) +
+    '" fill="none" stroke="#FFFFFF" stroke-width="' + Math.max(1.4, br * 0.28) + '" stroke-linecap="round" stroke-linejoin="round"/>';
+}
 // "다음 장소"를 가리킬 때 쓰는 강조색 — 짙은 남색. 처음 시도한 값(#0B0F5C)이 남색보다
 // 검정에 가까워 보인다는 피드백으로, 이 앱 전체에서 이미 쓰는 네이비(--rt-navy)로 교체.
 const ROUTE_NEXT = '#0B2A5C';
@@ -3725,7 +3748,7 @@ function drawRouteOnMap(refit: boolean): void {
   candidatePlaces.forEach((p) => {
     if (p.lat == null || p.lng == null) return;
     if (day.stopIds.includes(p.id)) return;
-    const marker = buildMarkerV2(g, p, { isBasecamp: false, included: false, highlighted: p.id === focusId });
+    const marker = buildMarkerV2(g, p, { isBasecamp: false, included: false, highlighted: p.id === focusId, otherDay: otherDayNumberOf(p.id) != null });
     marker.addListener('click', () => handlePinClick(g, p));
     mapMarkers.push(marker);
   });
@@ -3734,7 +3757,7 @@ function drawRouteOnMap(refit: boolean): void {
   // 매 렌더마다 mapMarkers를 비우므로 이 배열도 매번 같이 다시 그려야 리드로우에도 안 사라짐.
   searchResultPlaces.forEach((p) => {
     if (p.lat == null || p.lng == null) return;
-    const marker = buildSearchResultMarker(g, p);
+    const marker = buildSearchResultMarker(g, p, otherDayNumberOf(p.id) != null);
     marker.addListener('click', () => openSearchResultCard(g, p, 'google_search'));
     mapMarkers.push(marker);
   });
@@ -4121,7 +4144,7 @@ function renderSearchResultsPanel(): void {
   const box = container?.querySelector('#rt-float-results') as HTMLElement | null;
   if (!container || !panel || !box) return;
 
-  const sig = searchResultPlaces.map((p) => p.id).join(',') + '\n' + (searchContext?.title ?? '');
+  const sig = searchResultPlaces.map((p) => p.id + ':' + (otherDayNumberOf(p.id) ?? '')).join(',') + '\n' + (searchContext?.title ?? '');
   if (sig === renderedResultsSig) { markSelectedSearchResult(); return; }
   renderedResultsSig = sig;
   markedSearchResultId = null;
@@ -4152,6 +4175,7 @@ function renderSearchResultsPanel(): void {
         : '<span class="rt-sr-norate">평점 없음</span>',
       p.category ? escapeHtml(p.category) : '',
       distanceKm != null ? fmtKm(distanceKm) : '',
+      otherDayNumberOf(p.id) != null ? '<span class="rt-sr-added">DAY ' + otherDayNumberOf(p.id) + ' 담음</span>' : '',
     ].filter(Boolean).join('<span class="rt-sr-dot">·</span>');
     return [
       '<div class="rt-sr-item" data-sr-id="' + p.id + '" role="button" tabindex="0" title="지도에서 보기">',
@@ -4303,6 +4327,8 @@ interface MarkerOpts {
   highlighted?: boolean;
   phase?: StopPhase;
   baseColor?: string;
+  /** 이미 다른 DAY에 담은 후보 — 회색 + 체크 배지 */
+  otherDay?: boolean;
 }
 
 // 확대했을 때(REFERENCE_ZOOM 이상)의 핀 크기가 "적절한" 기준 — 그보다 축소하면 화면 픽셀
@@ -4368,8 +4394,9 @@ function buildMarkerV2(g: any, p: Place, opts: MarkerOpts): any {
     h = Math.ceil(ay + outline + pad / 2);
     body =
       (opts.highlighted ? markerHaloSvg(ax, headCy, r, AERO_BLUE) : '') +
-      outlinedPinSvg(ax, headCy, r, ay, CANDIDATE_BLUE, outline) +
-      markerIconSvg(meta.icon, ax, headCy, r * 1.05, CANDIDATE_ICON, 2.4);
+      outlinedPinSvg(ax, headCy, r, ay, opts.otherDay ? ADDED_PIN : CANDIDATE_BLUE, outline) +
+      markerIconSvg(meta.icon, ax, headCy, r * 1.05, opts.otherDay ? ADDED_ICON : CANDIDATE_ICON, 2.4) +
+      (opts.otherDay ? addedBadgeSvg(ax, headCy, r) : '');
     zIndex = 10;
   }
 
@@ -4422,7 +4449,7 @@ function searchResultIcon(category: string | null): string {
 
 /** 지도 장소 검색 / 근처 검색 결과 핀 — buildMarkerV2와 같은 핀 모양을 공유하되 번호 대신
  * 카테고리에 어울리는 아이콘을 넣어 "검색으로 찾은 곳"임과 어떤 종류인지를 함께 보여준다. */
-function buildSearchResultMarker(g: any, p: Place): any {
+function buildSearchResultMarker(g: any, p: Place, otherDay = false): any {
   const scale = pinZoomScale();
   const r = 11 * OTHER_PIN_SCALE * scale;
   const pad = 12;
@@ -4437,14 +4464,16 @@ function buildSearchResultMarker(g: any, p: Place): any {
   const shadow =
     '<ellipse cx="' + cx + '" cy="' + (tipY + r * 0.1) + '" rx="' + r * 0.42 + '" ry="' + r * 0.15 + '" fill="rgba(11,42,92,0.18)"/>';
   // 아이콘도 핀 크기에 맞춰 함께 커지게(예전엔 11px 고정)
-  const inner = markerIconSvg(searchResultIcon(p.category), cx, headCy, r * 1.0, SEARCH_PIN_COLOR, 2.2);
+  const pinColor = otherDay ? ADDED_PIN : SEARCH_PIN_COLOR;
+  const inner = markerIconSvg(searchResultIcon(p.category), cx, headCy, r * 1.0, otherDay ? ADDED_ICON : SEARCH_PIN_COLOR, 2.2);
 
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' +
     shadow +
-    '<path d="' + pinTearPath(cx, headCy, r, tipY) + '" fill="' + SEARCH_PIN_COLOR + '"/>' +
+    '<path d="' + pinTearPath(cx, headCy, r, tipY) + '" fill="' + pinColor + '"/>' +
     '<circle cx="' + cx + '" cy="' + headCy + '" r="' + whiteR + '" fill="#FFFFFF"/>' +
     inner +
+    (otherDay ? addedBadgeSvg(cx, headCy, r) : '') +
     '</svg>';
 
   return new g.maps.Marker({
