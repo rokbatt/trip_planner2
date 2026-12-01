@@ -652,11 +652,15 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 
 /* ══════════════ 우측 패널 ══════════════ */
 .rt-panel-col {
+  position: relative;
   width: 306px; flex-shrink: 0; overflow: hidden;
   transition: width var(--rt-ease-panel), margin var(--rt-ease-panel), opacity 220ms ease-in-out;
 }
+/* 패널은 지도 높이에 맞춰 고정 — 안쪽 목록이 길어져도 칸이 늘어나지 않고(absolute라 칸 높이에 기여 안 함)
+   머리·아래 버튼은 고정, 일정 목록(.rt-panel-list)만 스크롤된다 */
 .rt-panel-inner {
-  width: 306px; height: 100%; box-sizing: border-box;
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: 306px; box-sizing: border-box;
   background: var(--rt-glass);
   backdrop-filter: var(--rt-blur); -webkit-backdrop-filter: var(--rt-blur);
   border: 1px solid var(--rt-line); border-radius: 18px;
@@ -713,6 +717,17 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 }
 .rt-panel-menu button:hover { background: #FDEEEC; }
 .rt-panel-menu button svg { width: 13px; height: 13px; }
+
+/* 하루를 숙소로 마무리하는 줄 */
+.rt-panel-return {
+  display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 10px 12px;
+  border-radius: 11px; border: 1px dashed var(--rt-line-strong); background: none;
+  color: var(--rt-ink-2); font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit;
+}
+.rt-panel-return:hover { border-color: #7C5CFC; color: #7C5CFC; background: rgba(124,92,252,0.05); }
+.rt-panel-return svg { width: 15px; height: 15px; flex-shrink: 0; }
+.rt-panel-return span:first-of-type { flex: 1; text-align: left; }
+.rt-panel-return-plus { font-size: 16px; line-height: 1; }
 
 /* ── 정류지 리스트 ── */
 .rt-panel-list { flex: 1 1 auto; overflow-y: auto; padding: 10px 12px; min-height: 0; scrollbar-width: thin; }
@@ -1206,7 +1221,7 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 @media (max-width: 1080px) {
   .rt-main { flex-direction: column; }
   .rt-panel-col { width: 100% !important; margin-left: 0 !important; opacity: 1 !important; }
-  .rt-panel-inner { width: 100%; height: auto; transform: none !important; }
+  .rt-panel-inner { position: static; width: 100%; height: auto; transform: none !important; }
   .rt-collapse-toggle { display: none; }
   .rt-map-wrap { height: clamp(380px, 58vh, 560px); }
   .rt-toolbar { align-items: flex-start; }
