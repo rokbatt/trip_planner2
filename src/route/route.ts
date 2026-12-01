@@ -3265,7 +3265,7 @@ function renderRightPanel(container: HTMLElement): void {
       // 숙소/공항 앵커만 있고 그 사이에 담은 곳이 없어도(예: 공항→숙소만 있는 여유로운 날,
       // 하루 종일 숙소에서 쉬는 날) 그 자체로 완결된 하루라 "아직 안 담았다"는 안내를 덧붙이지
       // 않는다 — 일부러 비워둔 걸 미완성처럼 취급하지 않기 위해.
-      ? rows.join('')
+      ? rows.join('') + returnToLodgingHtml(day, dayIndex, stops)
       : [
           '<div class="rt-panel-empty">',
           '  <span class="rt-panel-empty-icon">' + IC_ROUTEPATH + '</span>',
@@ -3311,7 +3311,33 @@ function renderRightPanel(container: HTMLElement): void {
   updateUndoRedoState(container);
 }
 
+/** 하루가 숙소(또는 공항)로 끝나지 않으면 목록 맨 아래에 "숙소로 돌아가기"를 한 번에 넣는 줄 —
+ * 숙소에서 출발한 날은 같은 숙소를 또 담을 수 없어서(같은 id), 합성 정류지(RETURN_PURPOSE)로 넣는다 */
+function returnToLodgingHtml(day: RouteDay, dayIndex: number, stops: Place[]): string {
+  const last = stops[stops.length - 1];
+  if (!last || stops.length < 2 || !basecampForDay(dayIndex)) return '';
+  if (isAnyAnchor(last, dayIndex) || lodgingRevisitPurpose.get(last.id) === RETURN_PURPOSE) return '';
+  const hasVisit = stops.some((p) => !isAnyAnchor(p, dayIndex) && !lodgingRevisitPurpose.has(p.id));
+  if (!hasVisit) return '';
+  return '<button type="button" class="rt-panel-return" id="rt-panel-add-return" title="마지막 일정 뒤에 숙소로 돌아가는 정류지를 넣어요">' +
+    IC_LODGING + '<span>숙소로 돌아가며 마무리</span><span class="rt-panel-return-plus">+</span></button>';
+}
+
+function addReturnToLodging(container: HTMLElement): void {
+  const day = activeDay();
+  const dayIndex = days.findIndex((d) => d.id === day.id);
+  const lodging = basecampForDay(dayIndex);
+  if (!lodging) return;
+  pushHistory();
+  const r = makeRevisitPlace(lodging, RETURN_PURPOSE);
+  placeById.set(r.id, r);
+  day.stopIds.push(r.id);
+  refreshAll(container, { refit: false });
+  void syncPlan();
+}
+
 function bindRightPanelEvents(container: HTMLElement, el: HTMLElement): void {
+  el.querySelector('#rt-panel-add-return')?.addEventListener('click', () => addReturnToLodging(container));
   el.querySelector('#rt-ai-plan')?.addEventListener('click', () => openAiPlanNotesModal(container));
   el.querySelector('#rt-legs-real-btn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3455,10 +3481,18 @@ function bindDragReorder(container: HTMLElement, el: HTMLElement): void {
     });
   });
 
+  // 목록이 패널보다 길면 안에서 스크롤된다 — 끌어서 위·아래 가장자리에 가면 자동으로 스크롤해 먼 곳으로도 옮길 수 있게
+  const scroller = el.querySelector('#rt-panel-list') as HTMLElement | null;
   el.querySelectorAll('.rt-panel-stop').forEach((card) => {
     card.addEventListener('dragover', (e) => {
       e.preventDefault();
       card.classList.add('drag-over');
+      if (scroller) {
+        const r = scroller.getBoundingClientRect();
+        const y = (e as DragEvent).clientY;
+        if (y < r.top + 48) scroller.scrollTop -= 14;
+        else if (y > r.bottom - 48) scroller.scrollTop += 14;
+      }
     });
     card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
     card.addEventListener('drop', (e) => {
