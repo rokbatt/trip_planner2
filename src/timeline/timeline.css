@@ -56,7 +56,7 @@
   --tl-c-transit-icon: #0A5B90;
   --tl-c-staybox-bg: #FCFDFF;
   --tl-card-shadow: 0 1px 2px rgba(23,33,43,0.04);
-  /* "숙소 들르기"(짐 두기 등 재방문 스탑) 전용 — ROUTE의 LODGING_REVISIT_COLOR와 짝을 맞춘 바이올렛 */
+  /* 목적 스탑(숙소 들르기·식사·카페 등) 기본값 = 숙소 들르기의 보라. 종류별 색은 timeline.ts가 줄마다 이 변수를 인라인으로 덮어쓴다(utils/purposeTone.ts) */
   --tl-c-revisit-bg: #F4F1FE;
   --tl-c-revisit-line: rgba(124,92,252,0.28);
   --tl-c-revisit-circle: rgba(124,92,252,0.16);

@@ -47,7 +47,6 @@ import { planDaySync, sameStops, dedupeStops } from './routeMerge';
 import { rankByRecommendation } from './searchRank';
 import {
   ROUTE_GRAY,
-  LODGING_REVISIT_COLOR,
   PIN_TAIL_RATIO,
   stopRole,
   stopRoleColor,
@@ -57,11 +56,13 @@ import {
   markerHaloSvg,
   outlinedPinSvg,
   routeStopMarker,
+  purposeMapIcon,
   legPathOrArc,
   drawRouteLeg,
   ROUTE_LINE_CASING,
 } from '../utils/routeMapStyle';
 import type { LatLngLit, StopRole } from '../utils/routeMapStyle';
+import { purposeColor, purposeRowVars } from '../utils/purposeTone';
 import { requestDayOrder, requestTripAnchors, requestDayDetail } from './aiPlan';
 import type { AiPlanPlace, AiDayDetailResult, AnchorMode, TripAnchor } from './aiPlan';
 import {
@@ -502,6 +503,14 @@ function scheduleSave(): void {
     saveTimer = null;
     void syncPlan();
   }, 600);
+}
+
+/** 대기 중인 저장 예약이 있으면 기다리지 않고 지금 저장한다(메모 입력을 끝냈을 때 등) */
+function flushPendingSave(): void {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  void syncPlan();
 }
 
 /**
@@ -3172,8 +3181,9 @@ function renderRightPanel(container: HTMLElement): void {
     const memo = memoStore.get(p.id) ?? '';
     const highlighted = p.id === highlightedPlaceId;
     const role = stopRole(i, stops.length);
-    const cardColor = revisitPurpose ? LODGING_REVISIT_COLOR : stopRoleColor(role);
-    // 지도 마커와 같은 모양 — 출발·도착·숙소 들르기는 색을 채운 원 + 흰 글자, 중간 경유지는 흰 원 + 색 테두리·숫자
+    // 목적 스탑(숙소 들르기·식사·카페 등)은 종류별 색 — 지도 마커·TIMELINE·휴대폰과 같은 purposeTone 기준
+    const cardColor = revisitPurpose ? purposeColor(revisitPurpose) : stopRoleColor(role);
+    // 지도 마커와 같은 모양 — 출발·도착·목적 스탑은 색을 채운 원 + 흰 글자, 중간 경유지는 흰 원 + 색 테두리·숫자
     const badgeStyle = revisitPurpose || role !== 'mid'
       ? 'background:' + cardColor + ';color:#FFFFFF'
       : 'background:#FFFFFF;color:' + cardColor + ';box-shadow:inset 0 0 0 2px ' + cardColor;
@@ -3191,8 +3201,9 @@ function renderRightPanel(container: HTMLElement): void {
         // 앵커(숙소/공항)도 이제 순서를 자유롭게 바꿀 수 있다 — draggable="false"였던 고정을 풂.
         // "순서 정리" 버튼(optimizedOrder)을 누르면 그때만 다시 양 끝으로 고정된다.
         '<div class="rt-panel-stop' + (highlighted ? ' rt-highlighted' : '') + (revisitPurpose ? ' rt-panel-stop-revisit' : '') +
-          '" draggable="true" data-place-id="' + p.id + '" title="드래그해서 순서 바꾸기">',
-        '  <span class="rt-panel-badge" style="' + badgeStyle + '">' + (revisitPurpose ? (isPlaceholderPurpose(revisitPurpose) ? (mealSlotOf(revisitPurpose) ? IC_FORK : IC_COFFEE) : IC_LODGING) : displayNum) + '</span>',
+          '"' + (revisitPurpose ? ' style="' + purposeRowVars(revisitPurpose) + '"' : '') +
+          ' draggable="true" data-place-id="' + p.id + '" title="드래그해서 순서 바꾸기">',
+        '  <span class="rt-panel-badge" style="' + badgeStyle + '">' + (revisitPurpose ? purposeMapIcon(revisitPurpose) : displayNum) + '</span>',
         '  <div class="rt-panel-name-col"><div class="rt-panel-name">' + escapeHtml(p.name) + '</div><div class="rt-panel-sub">' +
           escapeHtml(revisitPurpose ? purposeLabel(revisitPurpose) ?? '잠깐 들르기 · ' + revisitPurpose : p.category || (isBasecamp ? '숙소' : '')) + '</div></div>',
         timeOrDwellHtml,
@@ -3347,6 +3358,16 @@ function bindRightPanelEvents(container: HTMLElement, el: HTMLElement): void {
       memoStore.set(id, (e.target as HTMLInputElement).value);
       scheduleSave(); // 재렌더 없이 값만 바뀌므로 여기서 직접 저장 예약
     });
+    // Enter로 메모를 마무리한다 — 입력칸을 빠져나오고, 저장 예약(0.6초)을 기다리지 않고 바로 저장한다.
+    // 한글처럼 조합 중(isComposing)인 Enter는 마지막 글자를 확정하는 키라 건드리지 않는다.
+    input.addEventListener('keydown', (e) => {
+      const ke = e as KeyboardEvent;
+      if (ke.key !== 'Enter' || ke.isComposing || ke.keyCode === 229) return;
+      ke.preventDefault();
+      (input as HTMLInputElement).blur();
+    });
+    // 포커스가 나가는 모든 경우(Enter·다른 곳 클릭·Tab)에 대기 중인 저장을 바로 확정한다
+    input.addEventListener('blur', () => flushPendingSave());
     input.addEventListener('click', (e) => e.stopPropagation());
   });
 
@@ -4299,14 +4320,14 @@ function pinZoomScale(): number {
  *    핀은 점 위에 살짝 떠 있고, 경로선은 점에 닿는다. 굵어진 경로선 위에서도 먼저 보이게 살짝 크게.
  *  - 중간 경유지: 흰 원 + 진한 파랑 테두리·번호
  *  - 아직 담지 않은 후보: 옅은 블루 핀 + 두꺼운 흰 테두리 + 블루 아이콘
- * "숙소 들르기" 재방문 스탑은 위치와 상관없이 바이올렛 + 숙소 아이콘(번호 없음).
+ * 목적 스탑(숙소 들르기·식사·카페·쇼핑·자유 시간)은 위치와 상관없이 종류별 색 + 종류 아이콘(번호 없음).
  */
 function buildMarkerV2(g: any, p: Place, opts: MarkerOpts): any {
   const meta = categoryMeta(p, opts.isBasecamp);
   const phase: StopPhase = opts.phase ?? 'plain';
   const scale = (opts.highlighted ? 1.18 : 1) * pinZoomScale();
   const pad = opts.highlighted ? 26 : 6;
-  const isRevisit = opts.included && lodgingRevisitPurpose.has(p.id);
+  const purpose = opts.included && lodgingRevisitPurpose.has(p.id) ? lodgingRevisitPurpose.get(p.id) ?? '' : null;
 
   let body: string;
   let w: number;
@@ -4322,7 +4343,7 @@ function buildMarkerV2(g: any, p: Place, opts: MarkerOpts): any {
       color: phaseColor(phase, opts.baseColor ?? stopRoleColor(role)),
       catIcon: meta.icon,
       num: opts.num,
-      isRevisit,
+      purpose,
       scale,
       highlighted: opts.highlighted,
     });
