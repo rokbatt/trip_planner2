@@ -83,7 +83,7 @@ import { parseISODate } from '../utils/dates';
 import { requestRouteLegs } from '../utils/routeLegs';
 import { escapeHtml } from '../utils/html';
 import { purposeTimelineVars } from '../utils/purposeTone';
-import { autoMealColor } from '../utils/purposeTone';
+import { autoMealPurpose } from '../utils/purposeTone';
 import { stopRole, routeStopMarker, svgMarkerIcon, legPathOrArc, drawRouteLeg, purposeMapIcon, MAP_CAT_ICON } from '../utils/routeMapStyle';
 
 type Place = Database['public']['Tables']['places']['Row'];
@@ -1525,11 +1525,9 @@ function drawMap(): void {
       map: mapInstance,
       icon: svgMarkerIcon(g, routeStopMarker({
         role,
-        color: autoMealColor(role, mealSlotOfStop(stop, s.arriveMin[i])),
-        filled: !!autoMealColor(role, mealSlotOfStop(stop, s.arriveMin[i])),
         catIcon: MAP_CAT_ICON[stop.cat],
         num: i + 1,
-        purpose: stop.purpose,
+        purpose: stop.purpose ?? autoMealPurpose(role, mealSlotOfStop(stop, s.arriveMin[i])),
         scale: active ? 1.18 : 1,
         highlighted: active,
       })),
