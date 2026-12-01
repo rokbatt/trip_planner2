@@ -413,6 +413,14 @@ function scheduleSave(dayIndex: number): void {
   }, 600);
 }
 
+/** 대기 중인 저장 예약이 있으면 기다리지 않고 지금 저장한다(메모 입력을 끝냈을 때 등) */
+function flushPendingSave(): void {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  void flushSave();
+}
+
 /**
  * 저장할 내용을 **await 전에 전부 스냅샷으로 떠 놓는다.**
  * teardownTimeline()이 화면을 떠나며 이 함수를 호출한 직후 모듈 상태를 초기화하기 때문에,
@@ -2399,6 +2407,15 @@ function bindDaySchedule(main: HTMLElement): void {
       found.stop.memo = el.value;
       scheduleSave(found.day.dayIndex);
     });
+    // Enter로 메모를 마무리한다 — 입력칸을 빠져나오고 저장 예약(0.6초)을 기다리지 않고 바로 저장한다.
+    // 한글처럼 조합 중(isComposing)인 Enter는 마지막 글자를 확정하는 키라 건드리지 않는다.
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      el.blur();
+    });
+    // 포커스가 나가는 모든 경우(Enter·다른 곳 클릭·Tab)에 대기 중인 저장을 바로 확정한다
+    el.addEventListener('blur', flushPendingSave);
   });
 
   /* 이동수단 — "N시 도착 예정" 칩을 눌러 펼치고, 켜진 걸 다시 누르면 자동 선택으로 되돌린다 */
