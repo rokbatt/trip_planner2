@@ -38,14 +38,14 @@
  */
 
 import { purposeLabel } from '../route/planModel';
-import { purposeColor } from '../utils/purposeTone';
+import { purposeColor, autoMealColor } from '../utils/purposeTone';
 import { supabase } from '../supabase';
 import { store } from '../store';
 import { navigate } from '../router';
 import { goPro } from '../pay/proEntry';
 import { subscribeRoutePlan, unsubscribeRoutePlan, resetRouteStorageProbe, loadRoutePlan, saveRouteDay } from '../route/routeStore';
 import type { StoredStop } from '../route/routeStore';
-import { loadTripDayModel, scheduleFor, stopLegKey, todaysHoursLine, hoursWarning, toStoredStops } from '../timeline/dayModel';
+import { loadTripDayModel, scheduleFor, mealSlotOfStop, stopLegKey, todaysHoursLine, hoursWarning, toStoredStops } from '../timeline/dayModel';
 import type { TlDay, TlStop, DaySchedule, RealLegMap, ProgressMap, StopProgress, HoursWarning } from '../timeline/dayModel';
 import {
   loadStopProgress,
@@ -2453,6 +2453,7 @@ function planMapHtml(): string {
   if (!pins.length) {
     return '<div class="mb-day-empty"><p class="mb-day-empty-title">지도에 찍을 좌표가 없어요</p><p class="mb-day-empty-sub">정류지에 좌표가 저장되어 있어야 지도에 표시할 수 있어요.</p></div>';
   }
+  const mealColors = mealColorsOf(day, pins, scheduleFor(day, realLegs).arriveMin);
   return [
     '  <div class="mb-map-head">',
     '    <span class="mb-map-day">' + escapeHtml(day.label) + '</span>',
@@ -2464,7 +2465,7 @@ function planMapHtml(): string {
       .map(
         (s, i) =>
           '<button class="mb-map-row" data-mapgo="' + escapeHtml(s.key) + '">' +
-          '<span class="mb-map-num" style="' + mapNumStyle(s, stopRole(i, pins.length)) + '">' + (i + 1) + '</span>' +
+          '<span class="mb-map-num" style="' + mapNumStyle(s, stopRole(i, pins.length), mealColors.get(s.key)) + '">' + (i + 1) + '</span>' +
           '<span class="mb-map-name">' + escapeHtml(s.name) + '</span>' +
           '<span class="mb-map-chev">' + IC.chevRight + '</span>' +
           '</button>'
@@ -2920,10 +2921,13 @@ function syncMapMarkers(): void {
     if (!day) { if (markerSig !== 'plan:') { markerSig = 'plan:'; clearMarkers(); } return; }
     const pins = day.stops.filter((s) => s.lat != null && s.lng != null);
     // 실제 도로 경로가 나중에 도착하면 선을 다시 그려야 하므로, 어느 구간에 실측 경로가 있는지도 지문에 넣는다
-    const legs = scheduleFor(day, realLegs).legs;
+    const sched = scheduleFor(day, realLegs);
+    const legs = sched.legs;
+    // 도착 시각이 바뀌어 끼니 색이 달라지면 다시 그리도록 색도 지문에 넣는다
+    const mealColors = mealColorsOf(day, pins, sched.arriveMin);
     const sig = 'plan:' + (day.destId ?? '') + ':' + day.dayIndex + ':' + pins.map((p) => p.key).join('|') +
-      ':' + legs.map((l) => (l?.path?.length ? 1 : 0)).join('');
-    if (sig !== markerSig) { markerSig = sig; drawMapMarkers(day, legs); }
+      ':' + legs.map((l) => (l?.path?.length ? 1 : 0)).join('') + ':' + pins.map((p) => mealColors.get(p.key) ?? '').join(',');
+    if (sig !== markerSig) { markerSig = sig; drawMapMarkers(day, legs, mealColors); }
     return;
   }
 
@@ -3030,15 +3034,25 @@ function focusExMarker(id: string): void {
 }
 
 /** 목록 번호 배지를 지도 마커와 같은 색으로 — 출발·도착·숙소 들르기는 채운 원, 경유지는 흰 원 + 색 테두리 */
-function mapNumStyle(s: TlStop, role: ReturnType<typeof stopRole>): string {
-  const c = s.purpose ? purposeColor(s.purpose) : stopRoleColor(role);
+/** 식사 시간대에 도착하는 식당·카페의 끼니 색(경유지만) — 정류지 key → 색. 지도·목록이 같은 색을 쓰게 한 번만 계산 */
+function mealColorsOf(day: TlDay, pins: TlStop[], arriveMin: number[]): Map<string, string> {
+  const out = new Map<string, string>();
+  pins.forEach((s, k) => {
+    const c = autoMealColor(stopRole(k, pins.length), mealSlotOfStop(s, arriveMin[day.stops.indexOf(s)]));
+    if (c) out.set(s.key, c);
+  });
+  return out;
+}
+
+function mapNumStyle(s: TlStop, role: ReturnType<typeof stopRole>, mealColor?: string): string {
+  const c = s.purpose ? purposeColor(s.purpose) : mealColor ?? stopRoleColor(role);
   return s.purpose || role !== 'mid'
     ? 'background:' + c + ';color:#FFFFFF'
     : 'background:#FFFFFF;color:' + c + ';box-shadow:inset 0 0 0 2px ' + c;
 }
 
 /** 일정 지도 — PC의 ROUTE·TIMELINE과 같은 선과 마커(utils/routeMapStyle) */
-function drawMapMarkers(day: TlDay, legs: DaySchedule['legs']): void {
+function drawMapMarkers(day: TlDay, legs: DaySchedule['legs'], mealColors: Map<string, string>): void {
   const g = (window as unknown as { google?: any }).google;
   if (!g?.maps || !mapInstance) return;
 
@@ -3062,7 +3076,7 @@ function drawMapMarkers(day: TlDay, legs: DaySchedule['legs']): void {
     const marker: any = new g.maps.Marker({
       position: pos,
       map: mapInstance,
-      icon: svgMarkerIcon(g, routeStopMarker({ role, catIcon: MAP_CAT_ICON[s.cat], num: k + 1, purpose: s.purpose, scale: 1 })),
+      icon: svgMarkerIcon(g, routeStopMarker({ role, color: mealColors.get(s.key), catIcon: MAP_CAT_ICON[s.cat], num: k + 1, purpose: s.purpose, scale: 1 })),
       title: s.name,
       zIndex: role !== 'mid' ? 300 : 10 + k,
     });

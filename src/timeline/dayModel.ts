@@ -14,6 +14,8 @@
  */
 
 import { makeStopKey } from '../route/progressRemap';
+import { detectMealSlot } from '../route/planModel';
+import type { MealSlot } from '../route/planModel';
 import { supabase } from '../supabase';
 import {
   loadDestinations,
@@ -269,6 +271,12 @@ export function toStop(ctx: DayModelContext, s: StoredStop, dayIndex: number, or
     cat: catKeyFor(place?.mood ?? null, place?.category ?? null, { isBasecamp, isAirport }),
     place,
   };
+}
+
+/** 이 정류지가 식사 시간대에 도착하는 식당·카페면 그 끼니 — 목적 스탑·숙소·공항은 제외 */
+export function mealSlotOfStop(stop: TlStop, arriveMin: number | null | undefined): MealSlot | null {
+  if (stop.purpose || stop.cat === 'STAY' || stop.cat === 'AIRPORT') return null;
+  return detectMealSlot(stop.place ?? {}, arriveMin);
 }
 
 /** 이 정류지의 체류시간 — 사용자가 직접 정했으면 그 값, 아니면 카테고리 기본값(추정치).

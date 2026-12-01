@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  assignDays, DAY_END, DAY_START, mealPurpose, mealSlotOf, mealSlotsFor, orderByDistance, weaveMeals,
+  assignDays, detectMealSlot, isEatingPlace, mealSlotAtMin, DAY_END, DAY_START, mealPurpose, mealSlotOf, mealSlotsFor, orderByDistance, weaveMeals,
   type DayFrame, type PlanItem,
 } from './planModel';
 
@@ -104,5 +104,36 @@ describe('장소 미정 일정(식사 외)', () => {
     expect(isPlaceholderPurpose('짐 두기')).toBe(false);
     expect(isPlaceholderPurpose(RETURN_PURPOSE)).toBe(false);
     expect(freeKindOf('free:unknown')).toBeNull();
+  });
+});
+
+describe('식사 시간대 자동 인식', () => {
+  const t = (h: number, m = 0) => h * 60 + m;
+
+  it('도착 시각으로 끼니를 가린다 — 오후 3~5시·밤·새벽은 식사가 아니다', () => {
+    expect(mealSlotAtMin(t(8))).toBe('breakfast');
+    expect(mealSlotAtMin(t(12, 30))).toBe('lunch');
+    expect(mealSlotAtMin(t(14, 59))).toBe('lunch');
+    expect(mealSlotAtMin(t(15))).toBeNull();
+    expect(mealSlotAtMin(t(16, 30))).toBeNull();
+    expect(mealSlotAtMin(t(18, 30))).toBe('dinner');
+    expect(mealSlotAtMin(t(22))).toBeNull();
+    expect(mealSlotAtMin(t(3))).toBeNull();
+    expect(mealSlotAtMin(null)).toBeNull();
+  });
+
+  it('식당·카페만 식사로 본다', () => {
+    expect(isEatingPlace('먹고싶어', null)).toBe(true);
+    expect(isEatingPlace(null, 'Cafe')).toBe(true);
+    expect(isEatingPlace(null, '한식당 음식점')).toBe(true);
+    expect(isEatingPlace('보고싶어', 'Museum')).toBe(false);
+    expect(isEatingPlace(null, null)).toBe(false);
+  });
+
+  it('식당이 점심 시간대에 도착하면 lunch, 같은 식당이 오후 4시면 null, 박물관은 항상 null', () => {
+    expect(detectMealSlot({ mood: '먹고싶어' }, t(12, 40))).toBe('lunch');
+    expect(detectMealSlot({ category: 'Cafe' }, t(8, 30))).toBe('breakfast');
+    expect(detectMealSlot({ mood: '먹고싶어' }, t(16))).toBeNull();
+    expect(detectMealSlot({ category: 'Museum' }, t(12, 40))).toBeNull();
   });
 });

@@ -8,16 +8,23 @@
  * 지도 선(파랑)·출발(초록)·도착(빨강)·검색 결과(청록)·후보(옅은 파랑)와 안 겹치는 색만 쓴다.
  */
 
-import { mealSlotOf, freeKindOf } from '../route/planModel';
+import { mealSlotOf, freeKindOf, type MealSlot } from '../route/planModel';
 
 export type PurposeKind = 'lodging' | 'meal' | 'cafe' | 'shop' | 'rest';
 
 export const PURPOSE_COLOR: Record<PurposeKind, string> = {
   lodging: '#7C5CFC', // 보라 — 숙소 들르기(짐 두기·휴식·샤워·숙소 복귀)
-  meal: '#F97316', // 주황 — 아침·점심·저녁 식사
+  meal: '#F97316', // 주황 — 식사(끼니를 모를 때. 끼니별 색은 MEAL_COLOR)
   cafe: '#A86B2D', // 커피 갈색 — 카페·간식
   shop: '#DB2777', // 분홍 — 쇼핑
   rest: '#64748B', // 슬레이트 — 자유 시간
+};
+
+/** 끼니별 색 — 장소 미정 식사 자리와, 식사 시간대에 도착하는 실제 식당·카페가 같이 쓴다 */
+export const MEAL_COLOR: Record<MealSlot, string> = {
+  breakfast: '#EAB308', // 호박(노랑) — 아침
+  lunch: '#F97316', // 주황 — 점심
+  dinner: '#9D174D', // 진한 장미 — 저녁(밝은 빨강 도착 핀·분홍 쇼핑과 구분되게 어둡게)
 };
 
 /** stop_purpose 값으로 종류를 가린다. 식사·장소 미정 일정이 아니면 전부 숙소 들르기 계열 */
@@ -29,7 +36,16 @@ export function purposeKind(purpose: string | null | undefined): PurposeKind {
 }
 
 export function purposeColor(purpose: string | null | undefined): string {
-  return PURPOSE_COLOR[purposeKind(purpose)];
+  const slot = mealSlotOf(purpose);
+  return slot ? MEAL_COLOR[slot] : PURPOSE_COLOR[purposeKind(purpose)];
+}
+
+/**
+ * 실제 식당·카페가 식사 시간대에 도착하면 그 끼니 색 — 중간 경유지(번호 원)만. 출발·도착 핀은
+ * 초록·빨강이 우선이라 null(그대로). 목적 스탑은 자기 종류 색이 있어서 호출하지 않는다.
+ */
+export function autoMealColor(role: string, slot: MealSlot | null): string | undefined {
+  return role === 'mid' && slot ? MEAL_COLOR[slot] : undefined;
 }
 
 function rgb(hex: string): [number, number, number] {

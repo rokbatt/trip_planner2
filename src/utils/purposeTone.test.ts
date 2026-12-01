@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { purposeKind, purposeColor, PURPOSE_COLOR, colorAlpha, colorOnWhite, purposeRowVars, purposeTimelineVars } from './purposeTone';
+import { purposeKind, purposeColor, PURPOSE_COLOR, MEAL_COLOR, autoMealColor, colorAlpha, colorOnWhite, purposeRowVars, purposeTimelineVars } from './purposeTone';
 import { mealPurpose, freePurpose, RETURN_PURPOSE, MEAL_SLOTS, FREE_KINDS } from '../route/planModel';
 import { ROUTE_LINE_COLOR, ROUTE_LINE_CASING, START_GREEN, END_RED, STOP_RING } from './routeMapStyle';
 
@@ -44,7 +44,25 @@ describe('색', () => {
 
   it('지도의 경로선·출발·도착·경유지 색과 겹치지 않는다', () => {
     const taken = [ROUTE_LINE_COLOR, ROUTE_LINE_CASING, START_GREEN, END_RED, STOP_RING, '#14B8A6' /* 검색 결과 핀 */];
-    Object.values(PURPOSE_COLOR).forEach((c) => expect(taken).not.toContain(c));
+    [...Object.values(PURPOSE_COLOR), ...Object.values(MEAL_COLOR)].forEach((c) => expect(taken).not.toContain(c));
+  });
+
+  it('아침·점심·저녁 색이 서로, 그리고 다른 종류 색과도 다르다', () => {
+    const meals = Object.values(MEAL_COLOR);
+    expect(new Set(meals).size).toBe(3);
+    const others = Object.entries(PURPOSE_COLOR).filter(([k]) => k !== 'meal').map(([, c]) => c);
+    meals.forEach((c) => expect(others).not.toContain(c));
+  });
+
+  it('장소 미정 식사 자리는 끼니별 색', () => {
+    MEAL_SLOTS.forEach((s) => expect(purposeColor(mealPurpose(s))).toBe(MEAL_COLOR[s]));
+  });
+
+  it('autoMealColor: 경유지만 끼니 색, 출발·도착 핀과 식사 아닌 곳은 그대로', () => {
+    expect(autoMealColor('mid', 'lunch')).toBe(MEAL_COLOR.lunch);
+    expect(autoMealColor('mid', null)).toBeUndefined();
+    expect(autoMealColor('start', 'lunch')).toBeUndefined();
+    expect(autoMealColor('end', 'dinner')).toBeUndefined();
   });
 });
 
@@ -60,7 +78,7 @@ describe('색 변환', () => {
   });
 
   it('인라인 CSS 변수에 종류별 색이 들어간다', () => {
-    expect(purposeRowVars(mealPurpose('dinner'))).toContain('--rv:#F97316');
+    expect(purposeRowVars(mealPurpose('dinner'))).toContain('--rv:' + MEAL_COLOR.dinner);
     expect(purposeTimelineVars(freePurpose('cafe'))).toContain('--tl-c-revisit-icon:#A86B2D');
   });
 });

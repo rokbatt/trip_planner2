@@ -62,11 +62,11 @@ import {
   ROUTE_LINE_CASING,
 } from '../utils/routeMapStyle';
 import type { LatLngLit, StopRole } from '../utils/routeMapStyle';
-import { purposeColor, purposeRowVars } from '../utils/purposeTone';
+import { purposeColor, purposeRowVars, autoMealColor } from '../utils/purposeTone';
 import { requestDayOrder, requestTripAnchors, requestDayDetail } from './aiPlan';
 import type { AiPlanPlace, AiDayDetailResult, AnchorMode, TripAnchor } from './aiPlan';
 import {
-  assignDays, orderByDistance, weaveMeals, arrivalBuffer, departureBuffer, mealPurpose, mealSlotOf, purposeLabel,
+  assignDays, orderByDistance, weaveMeals, arrivalBuffer, departureBuffer, mealPurpose, mealSlotOf, purposeLabel, detectMealSlot,
   DAY_START, DAY_END, MEAL_DWELL, MEAL_LABEL, MEAL_SLOTS, MEAL_TIME, RETURN_PURPOSE, FREE_KINDS, freePurpose, isPlaceholderPurpose,
 } from './planModel';
 import type { DayFrame, PlanItem, Point } from './planModel';
@@ -3182,7 +3182,8 @@ function renderRightPanel(container: HTMLElement): void {
     const highlighted = p.id === highlightedPlaceId;
     const role = stopRole(i, stops.length);
     // 목적 스탑(숙소 들르기·식사·카페 등)은 종류별 색 — 지도 마커·TIMELINE·휴대폰과 같은 purposeTone 기준
-    const cardColor = revisitPurpose ? purposeColor(revisitPurpose) : stopRoleColor(role);
+    const mealColor = revisitPurpose ? undefined : autoMealColor(role, detectMealSlot(p, hhmmToMin(times[i])));
+    const cardColor = revisitPurpose ? purposeColor(revisitPurpose) : mealColor ?? stopRoleColor(role);
     // 지도 마커와 같은 모양 — 출발·도착·목적 스탑은 색을 채운 원 + 흰 글자, 중간 경유지는 흰 원 + 색 테두리·숫자
     const badgeStyle = revisitPurpose || role !== 'mid'
       ? 'background:' + cardColor + ';color:#FFFFFF'
@@ -3744,11 +3745,14 @@ function drawRouteOnMap(refit: boolean): void {
   // 오늘 동선의 정류지 — 순서 번호 + 정체성 색(평소) / 진행 상태 색(포커스 중일 때만)
   // 패널 리스트(renderRightPanel)와 동일하게, "숙소 들르기" 재방문 스탑은 건너뛰고 번호를 매긴다.
   let mapDisplayNum = 0;
+  const mapTimes = computeStopTimes(day, stops, legs);
   stops.forEach((p, i) => {
     const isBasecamp = isBasecampPlace(p, dayIndex);
     // 그날의 첫(출발)·마지막(도착) 정류지만 핀, 그 사이는 원
     const role = stopRole(i, stops.length);
-    const baseColor = stopRoleColor(role);
+    // 식사 시간대(아침·점심·저녁)에 도착하는 식당·카페는 끼니 색 — 목적 스탑은 자기 종류 색이 따로 있다
+    const mealColor = lodgingRevisitPurpose.has(p.id) ? undefined : autoMealColor(role, detectMealSlot(p, hhmmToMin(mapTimes[i])));
+    const baseColor = mealColor ?? stopRoleColor(role);
     if (!lodgingRevisitPurpose.has(p.id)) mapDisplayNum += 1;
     // 어떤 장소를 클릭/호버하면 그 장소(current)와 바로 이전 정류지(adjacent)만 강조하고,
     // 나머지는 전부 회색으로 물러난다 — "그 장소로 가는 구간 + 이전 장소만" 강조라는 원칙.
