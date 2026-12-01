@@ -38,6 +38,7 @@
  */
 
 import { purposeLabel } from '../route/planModel';
+import { purposeColor } from '../utils/purposeTone';
 import { supabase } from '../supabase';
 import { store } from '../store';
 import { navigate } from '../router';
@@ -121,7 +122,7 @@ import { savedDocPaths, saveDocOffline, loadOfflineDoc, removeOfflineDoc, type O
 import { fetchWeather, resetWeatherCache } from './weather';
 import type { Weather } from './weather';
 import { loadGoogleMapsScript, suggestGateFromCategory } from '../utils/googleMaps';
-import { stopRole, stopRoleColor, routeStopMarker, svgMarkerIcon, legPathOrArc, drawRouteLeg, MAP_CAT_ICON, LODGING_REVISIT_COLOR, boardPinIcon, BOARD_PIN_HOVER_SCALE } from '../utils/routeMapStyle';
+import { stopRole, stopRoleColor, routeStopMarker, svgMarkerIcon, legPathOrArc, drawRouteLeg, MAP_CAT_ICON, boardPinIcon, BOARD_PIN_HOVER_SCALE } from '../utils/routeMapStyle';
 import { insertGooglePlace, rehostPhoto } from '../trips/addGooglePlace';
 import {
   EXPLORE_CATS, CAT_SHORT, DEFAULT_FILTERS, RADIUS_OPTIONS, catDef, priceLabel, straightMeters, straightLabel, fmtMeters,
@@ -3030,7 +3031,7 @@ function focusExMarker(id: string): void {
 
 /** 목록 번호 배지를 지도 마커와 같은 색으로 — 출발·도착·숙소 들르기는 채운 원, 경유지는 흰 원 + 색 테두리 */
 function mapNumStyle(s: TlStop, role: ReturnType<typeof stopRole>): string {
-  const c = s.purpose ? LODGING_REVISIT_COLOR : stopRoleColor(role);
+  const c = s.purpose ? purposeColor(s.purpose) : stopRoleColor(role);
   return s.purpose || role !== 'mid'
     ? 'background:' + c + ';color:#FFFFFF'
     : 'background:#FFFFFF;color:' + c + ';box-shadow:inset 0 0 0 2px ' + c;
@@ -3061,7 +3062,7 @@ function drawMapMarkers(day: TlDay, legs: DaySchedule['legs']): void {
     const marker: any = new g.maps.Marker({
       position: pos,
       map: mapInstance,
-      icon: svgMarkerIcon(g, routeStopMarker({ role, catIcon: MAP_CAT_ICON[s.cat], num: k + 1, isRevisit: !!s.purpose, scale: 1 })),
+      icon: svgMarkerIcon(g, routeStopMarker({ role, catIcon: MAP_CAT_ICON[s.cat], num: k + 1, purpose: s.purpose, scale: 1 })),
       title: s.name,
       zIndex: role !== 'mid' ? 300 : 10 + k,
     });

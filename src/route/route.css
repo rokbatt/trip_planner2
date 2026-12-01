@@ -745,9 +745,10 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 .rt-panel-stop.drag-over { box-shadow: inset 0 2px 0 var(--rt-blue); }
 .rt-panel-stop.rt-highlighted { background: var(--rt-ice); box-shadow: inset 0 0 0 1px rgba(11,124,196,0.18); }
 /* "숙소 들르기" 재방문 스탑 — 전용 바이올렛 톤으로 일반 방문지와 한눈에 구분 */
-.rt-panel-stop.rt-panel-stop-revisit { background: rgba(124,92,252,0.05); }
-.rt-panel-stop.rt-panel-stop-revisit:hover { background: rgba(124,92,252,0.09); box-shadow: inset 2px 0 0 #7C5CFC; }
-.rt-panel-stop.rt-panel-stop-revisit.rt-highlighted { background: rgba(124,92,252,0.1); box-shadow: inset 0 0 0 1px rgba(124,92,252,0.25); }
+/* 목적 스탑(숙소 들르기·식사·카페 등)의 종류별 색 — --rv-* 는 route.ts가 줄마다 인라인으로 넣는다(기본값은 보라) */
+.rt-panel-stop.rt-panel-stop-revisit { background: var(--rv-5, rgba(124,92,252,0.05)); }
+.rt-panel-stop.rt-panel-stop-revisit:hover { background: var(--rv-9, rgba(124,92,252,0.09)); box-shadow: inset 2px 0 0 var(--rv, #7C5CFC); }
+.rt-panel-stop.rt-panel-stop-revisit.rt-highlighted { background: var(--rv-10, rgba(124,92,252,0.1)); box-shadow: inset 0 0 0 1px var(--rv-25, rgba(124,92,252,0.25)); }
 
 /* 배경/글자색은 항상 JS(stopIdentityColor)가 인라인 style로 지정 — Aero Blue 틴트 배경 +
    Aero Blue 굵은 숫자. 여기 값은 그게 아직 안 붙었을 때의 안전한 기본값일 뿐.

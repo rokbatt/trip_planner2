@@ -11,6 +11,8 @@
  */
 
 import type { CatKey } from './travelEstimate';
+import { purposeKind, purposeColor } from './purposeTone';
+import type { PurposeKind } from './purposeTone';
 
 export const ROUTE_LINE_COLOR = '#1E7BFF';
 export const ROUTE_LINE_CASING = '#0A4FB8';
@@ -22,8 +24,6 @@ export const START_GREEN = '#16A34A';
 export const END_RED = '#E5383B';
 export const STOP_RING = '#0A4FB8';
 export const ROUTE_GRAY = '#9AA7B8';
-/** "숙소 들르기"(짐 두기 등 목적만 있는 재방문 스탑) 전용 — 다른 강조색과 안 겹치는 바이올렛 */
-export const LODGING_REVISIT_COLOR = '#7C5CFC';
 /** 지도 핀 꼬리 길이 / 머리 반지름 */
 export const PIN_TAIL_RATIO = 1.5;
 
@@ -44,6 +44,8 @@ const svg24 = (body: string, extra = '') =>
 export const MAP_ICON_LODGING = svg24(
   '<path d="M4 21V6a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v15"/><path d="M15 21v-8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v8"/><path d="M7.5 7.5h1M7.5 11h1M7.5 14.5h1M11.5 7.5h1M11.5 11h1M11.5 14.5h1M17.5 14.5h1M17.5 17.5h1"/><path d="M2 21h20"/>'
 );
+const MAP_ICON_COFFEE = svg24('<path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M17 9h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 2v2M11 2v2M14 2v2"/>');
+const MAP_ICON_SOFA = svg24('<path d="M4 12V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/><path d="M3 12h18v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5Z"/><path d="M5 18v2M19 18v2"/>');
 /** 출발·도착 핀 안에 들어가는 장소 종류 아이콘 */
 export const MAP_CAT_ICON: Record<CatKey, string> = {
   VISIT: svg24('<path d="M3 21h18M4 21V10M20 21V10M2 10l10-6 10 6M6 10v7M10 10v7M14 10v7M18 10v7"/>'),
@@ -53,6 +55,18 @@ export const MAP_CAT_ICON: Record<CatKey, string> = {
   STAY: svg24('<path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 18v2M21 18v2M3 12V8a2 2 0 0 1 2-2h4v6"/>'),
   AIRPORT: svg24('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>'),
 };
+
+/** 목적 스탑의 종류별 아이콘 — 식사는 포크, 카페·간식은 컵, 쇼핑은 가방, 자유 시간은 소파, 숙소 들르기는 건물 */
+const PURPOSE_ICON: Record<PurposeKind, string> = {
+  lodging: MAP_ICON_LODGING,
+  meal: MAP_CAT_ICON.FOOD,
+  cafe: MAP_ICON_COFFEE,
+  shop: MAP_CAT_ICON.SHOPPING,
+  rest: MAP_ICON_SOFA,
+};
+export function purposeMapIcon(purpose: string | null | undefined): string {
+  return PURPOSE_ICON[purposeKind(purpose)];
+}
 
 /* ── SVG 조각 ── */
 export function iconInner(svg: string): string {
@@ -201,25 +215,27 @@ export function stopCircleMarker(opts: { color: string; num?: number | null; ico
   return { svg: wrap(body, w, w), w, h: w, ax, ay: ax };
 }
 
-/** 하루 동선 한 정류지의 마커 — 자리(출발/도착/경유)와 숙소 들르기 여부로 모양·색을 고른다 */
+/** 하루 동선 한 정류지의 마커 — 자리(출발/도착/경유)와 목적 스탑 여부·종류로 모양·색·아이콘을 고른다 */
 export function routeStopMarker(opts: {
   role: StopRole;
   /** 자리 기본색 대신 쓸 색(진행 상태 강조 등). 없으면 stopRoleColor(role) */
   color?: string;
   catIcon: string;
   num?: number | null;
-  isRevisit?: boolean;
+  /** stop_purpose — 값이 있으면(null이 아니면) 숙소 들르기·식사·카페 같은 목적 스탑이라 종류별 색·아이콘을 쓴다 */
+  purpose?: string | null;
   scale: number;
   highlighted?: boolean;
 }): SvgMarker {
-  const color = opts.isRevisit ? LODGING_REVISIT_COLOR : opts.color ?? stopRoleColor(opts.role);
+  const isPurpose = opts.purpose != null;
+  const color = isPurpose ? purposeColor(opts.purpose) : opts.color ?? stopRoleColor(opts.role);
   if (opts.role !== 'mid') {
-    return endpointPinMarker({ color, icon: opts.isRevisit ? MAP_ICON_LODGING : opts.catIcon, scale: opts.scale, highlighted: opts.highlighted });
+    return endpointPinMarker({ color, icon: isPurpose ? purposeMapIcon(opts.purpose) : opts.catIcon, scale: opts.scale, highlighted: opts.highlighted });
   }
   return stopCircleMarker({
     color,
     num: opts.num,
-    icon: opts.isRevisit ? MAP_ICON_LODGING : undefined,
+    icon: isPurpose ? purposeMapIcon(opts.purpose) : undefined,
     scale: opts.scale,
     highlighted: opts.highlighted,
   });
