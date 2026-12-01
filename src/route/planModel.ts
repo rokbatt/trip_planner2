@@ -19,6 +19,37 @@ export const MEAL_TIME: Record<MealSlot, number> = { breakfast: 9 * 60, lunch: 1
 export const MEAL_DWELL: Record<MealSlot, number> = { breakfast: 45, lunch: 60, dinner: 75 };
 export const MEAL_LABEL: Record<MealSlot, string> = { breakfast: '아침 식사', lunch: '점심 식사', dinner: '저녁 식사' };
 
+/**
+ * 실제 식당·카페를 "아침/점심/저녁"으로 알아보는 도착 시각 구간(분, [시작, 끝)).
+ * 15~17시는 어느 끼니도 아니라서(오후 카페 등) 식사로 보지 않는다.
+ */
+export const MEAL_WINDOW: Record<MealSlot, readonly [number, number]> = {
+  breakfast: [5 * 60, 10 * 60 + 30],
+  lunch: [10 * 60 + 30, 15 * 60],
+  dinner: [17 * 60, 22 * 60],
+};
+
+/** 그 시각(분)에 도착하면 어느 끼니인가 — 어느 구간에도 안 들면 null */
+export function mealSlotAtMin(min: number | null | undefined): MealSlot | null {
+  if (min == null || !Number.isFinite(min)) return null;
+  return MEAL_SLOTS.find((s) => min >= MEAL_WINDOW[s][0] && min < MEAL_WINDOW[s][1]) ?? null;
+}
+
+const EATING_CATEGORY = /restaurant|cafe|coffee|bakery|food|diner|bistro|brunch|식당|음식|카페|커피|맛집|레스토랑|베이커리|한식|일식|중식|양식|분식/i;
+
+/** 식당·카페처럼 먹으러 가는 장소인가 — "먹고싶어"로 담았거나 카테고리가 식당·카페류 */
+export function isEatingPlace(mood: string | null | undefined, category: string | null | undefined): boolean {
+  return mood === '먹고싶어' || EATING_CATEGORY.test(category ?? '');
+}
+
+/** 실제 장소(식당·카페)가 식사 시간대에 도착하면 그 끼니, 아니면 null */
+export function detectMealSlot(
+  place: { mood?: string | null; category?: string | null },
+  arriveMin: number | null | undefined
+): MealSlot | null {
+  return isEatingPlace(place.mood, place.category) ? mealSlotAtMin(arriveMin) : null;
+}
+
 /** route_stops.stop_purpose에 이 값이 있으면 "장소 미정 식사" 자리다(숙소 들르기와 구분) */
 const MEAL_PREFIX = 'meal:';
 export function mealPurpose(slot: MealSlot): string {
