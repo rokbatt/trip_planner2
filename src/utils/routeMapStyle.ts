@@ -195,7 +195,7 @@ export function endpointPinMarker(opts: { color: string; icon: string; scale: nu
 }
 
 /** 중간 경유지 원 — 흰 원 + 색 테두리·번호. icon을 주면(숙소 들르기) 색을 채운 원 + 흰 아이콘 */
-export function stopCircleMarker(opts: { color: string; num?: number | null; icon?: string; scale: number; highlighted?: boolean }): SvgMarker {
+export function stopCircleMarker(opts: { color: string; num?: number | null; icon?: string; /** 색을 채운 원 + 흰 번호(식사 시간대 식당·카페) */ filled?: boolean; scale: number; highlighted?: boolean }): SvgMarker {
   const pad = opts.highlighted ? 26 : 6;
   const rc = 15 * 0.75 * opts.scale;
   const ring = Math.max(2, rc * 0.3);
@@ -209,6 +209,11 @@ export function stopCircleMarker(opts: { color: string; num?: number | null; ico
       ? '<circle cx="' + ax + '" cy="' + ax + '" r="' + outerR + '" fill="#FFFFFF"/>' +
         '<circle cx="' + ax + '" cy="' + ax + '" r="' + (outerR - 1.5) + '" fill="' + opts.color + '"/>' +
         markerIconSvg(opts.icon, ax, ax, rc * 1.1, '#FFFFFF', 2.2)
+      : opts.filled
+      ? '<circle cx="' + ax + '" cy="' + ax + '" r="' + outerR + '" fill="#FFFFFF"/>' +
+        '<circle cx="' + ax + '" cy="' + ax + '" r="' + (outerR - 1.5) + '" fill="' + opts.color + '"/>' +
+        '<text x="' + ax + '" y="' + (ax + fontSize * 0.36) + '" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="' +
+        fontSize + '" font-weight="800" fill="#FFFFFF">' + (opts.num ?? '') + '</text>'
       : '<circle cx="' + ax + '" cy="' + ax + '" r="' + rc + '" fill="#FFFFFF" stroke="' + opts.color + '" stroke-width="' + ring + '"/>' +
         '<text x="' + ax + '" y="' + (ax + fontSize * 0.36) + '" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="' +
         fontSize + '" font-weight="800" fill="' + opts.color + '">' + (opts.num ?? '') + '</text>');
@@ -226,6 +231,8 @@ export function routeStopMarker(opts: {
   purpose?: string | null;
   scale: number;
   highlighted?: boolean;
+  /** 식사 시간대 식당·카페(color가 끼니 색) — 번호는 두고 색을 채운 원으로 */
+  filled?: boolean;
 }): SvgMarker {
   const isPurpose = opts.purpose != null;
   const color = isPurpose ? purposeColor(opts.purpose) : opts.color ?? stopRoleColor(opts.role);
@@ -236,6 +243,7 @@ export function routeStopMarker(opts: {
     color,
     num: opts.num,
     icon: isPurpose ? purposeMapIcon(opts.purpose) : undefined,
+    filled: opts.filled,
     scale: opts.scale,
     highlighted: opts.highlighted,
   });

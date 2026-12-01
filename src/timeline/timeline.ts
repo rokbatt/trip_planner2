@@ -1526,6 +1526,7 @@ function drawMap(): void {
       icon: svgMarkerIcon(g, routeStopMarker({
         role,
         color: autoMealColor(role, mealSlotOfStop(stop, s.arriveMin[i])),
+        filled: !!autoMealColor(role, mealSlotOfStop(stop, s.arriveMin[i])),
         catIcon: MAP_CAT_ICON[stop.cat],
         num: i + 1,
         purpose: stop.purpose,
