@@ -439,6 +439,7 @@
 .rt-sr-rate svg { width: 10px; height: 10px; color: #F5A623; }
 .rt-sr-count { color: var(--rt-ink-3); font-variant-numeric: tabular-nums; }
 .rt-sr-norate { color: var(--rt-ink-4); }
+.rt-sr-added { color: #475569; background: #E8ECF2; border-radius: 4px; padding: 0 5px; font-weight: 600; }
 .rt-sr-dot { color: var(--rt-ink-4); margin: 0 1px; }
 .rt-float-adhoc svg { width: 13px; height: 13px; flex-shrink: 0; }
 .rt-float-adhoc.active { background: var(--rt-ice); color: var(--rt-ink); }
