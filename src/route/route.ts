@@ -23,9 +23,10 @@ import {
   placeBelongsToDestination,
   updateDestination,
   dayNumberOffsetFor,
-  sharesBoundaryDay,
+  destDayShape,
   setActiveDestinationId,
 } from '../trips/destinations';
+import type { DayShape } from '../trips/destinations';
 import {
   loadGoogleMapsScript,
   searchPlacesByText,
@@ -35,8 +36,8 @@ import {
 import type { GooglePlaceResult } from '../utils/googleMaps';
 import { insertGooglePlace, rehostPhoto } from '../trips/addGooglePlace';
 import {
-  loadRoutePlan,
-  saveRouteDay,
+  loadRoutePlanShaped,
+  saveRouteDayShaped,
   clearRoutePlan,
   subscribeRoutePlan,
   unsubscribeRoutePlan,
@@ -284,8 +285,18 @@ let activeDestName = '';
 /** 이 여행지 앞에 오는(날짜순) 다른 여행지들의 DAY 수 합 — DAY 라벨이 여행 전체 기준으로
  *  이어지도록(예: 방콕 3일 뒤 푸켓은 DAY 4부터) 더해준다. dest.destinationDayCount 참고. */
 let dayNumberOffset = 0;
-/** 앞 여행지에서 넘어오는 날이 이 여행지의 첫 날(같은 날짜)인가 — 그날은 숙소에서 시작하지 않는다(기차역·공항이거나 사용자가 직접 정함) */
-let startsInTransit = false;
+/**
+ * 여행지가 바뀌는 날의 배치. 프라하 12/20 → 비엔나 12/20은 하루라서, 그 하루는 앞 여행지(프라하)의 마지막 날이 가져가고
+ * (비엔나 쪽 첫 날은 건너뛴다: base=1) 프라하의 마지막 날은 비엔나 숙소에서 끝난다(absorbedNext).
+ * 저장된 day_index와 화면의 DAY 위치는 base만큼 다르다.
+ */
+let dayShape: DayShape = { base: 0, count: 0, lastIndex: 0, absorbedNext: null };
+/** 마지막 날을 합쳐 받은 다음 여행지의 숙소(그날 끝나는 곳) */
+let absorbedNextBasecamp: Place | null = null;
+/** 다음 여행지의 장소 id — 이 여행지의 마지막 날에만 후보로 보인다 */
+let nextDestPlaceIds = new Set<string>();
+/** 다른 여행지의 날짜 탭을 눌러 여행지를 옮긴 직후 열 DAY 위치(화면의 0-based). 한 번 쓰고 비운다 */
+let pendingDayIndex: number | null = null;
 /** 이 트립의 전체 여행지 목록 — 옵션 메뉴의 "여행지 변경"에서 고를 목록으로 쓴다 */
 let allDestinations: TripDestination[] = [];
 
@@ -354,6 +365,8 @@ export function teardownRoute(): void {
   activeDestId = null;
   activeDestName = '';
   dayNumberOffset = 0;
+  dayShape = { base: 0, count: 0, lastIndex: 0, absorbedNext: null };
+  absorbedNextBasecamp = null;
   allDestinations = [];
   aiPlanBusy = false;
   aiPlanProgressLabel = null;
@@ -581,7 +594,8 @@ async function syncOnce(): Promise<void> {
   days.forEach((d) => { if (d === active || d.stopIds.length > 0) ensureDayAnchors(d); });
   const localByDay = days.map((d) => buildStoredStops(d));
 
-  const stored = await loadRoutePlan(destId);
+  const shape = dayShape;
+  const stored = await loadRoutePlanShaped(destId, shape);
   if (!stored) { retrySyncSoon(); return; }
   // 친구가 방금 새로 담은 장소는 내 화면엔 아직 없다 — 이걸 못 불러오면 "없는 장소"로 보고 내 저장이
   // 지워 버리므로, 불러오지 못했으면 아무것도 쓰지 않고 중단한다.
@@ -589,7 +603,7 @@ async function syncOnce(): Promise<void> {
   if (!(await ensurePlacesLoaded(referenced))) { retrySyncSoon(); return; }
 
   const stillHere = () => destId === activeDestId;
-  const remoteByDay = new Map(stored.map((sd) => [sd.dayIndex, sd.stops] as const));
+  const remoteByDay = new Map(stored.map((sd) => [sd.dayIndex - shape.base, sd.stops] as const));
   const applies: Array<{ index: number; merged: StoredStop[]; local: StoredStop[] }> = [];
   let failed = false;
 
@@ -599,7 +613,7 @@ async function syncOnce(): Promise<void> {
 
     if (plan.saveNeeded) {
       if (saveRateExceeded()) { failed = true; continue; }
-      const result = await saveRouteDay(tripId, destId, i, plan.merged);
+      const result = await saveRouteDayShaped(tripId, destId, i + shape.base, plan.merged, shape);
       if (result !== 'ok') {
         failed = true;
         // 지우기까지만 되고 넣기가 실패했다면 DB의 이 DAY가 비어 있을 수 있다 — 다음엔 내 화면을 정본으로
@@ -662,6 +676,7 @@ function resolveStoredStopId(s: StoredStop, dayIndex: number, used: string[]): s
   // 렌더에서 ensureDayAnchors가 중복으로 또 만들어 버림).
   const isArrivalMatch =
     dayIndex === 0 &&
+    dayShape.base === 0 &&
     s.customName === activeDestArrivalAirport &&
     s.customLat === activeDestArrivalLat &&
     s.customLng === activeDestArrivalLng;
@@ -729,16 +744,17 @@ function applyStoredDay(day: RouteDay, dayIndex: number, stops: StoredStop[]): v
 }
 
 /** 저장된 동선을 모듈 상태로 복원. 저장된 DAY가 하나도 없으면 false */
-function applyStoredPlan(stored: Awaited<ReturnType<typeof loadRoutePlan>>): boolean {
+function applyStoredPlan(stored: Awaited<ReturnType<typeof loadRoutePlanShaped>>): boolean {
   if (!stored || stored.length === 0) return false;
 
   let applied = false;
   stored.forEach((sd) => {
-    const day = days[sd.dayIndex];
+    const local = sd.dayIndex - dayShape.base; // 저장된 day_index → 화면의 DAY 위치
+    const day = days[local];
     if (!day) return; // 저장된 DAY 수가 더 많으면(기간이 줄어든 경우) 남는 건 무시
     // 예전에 동시 저장이 겹쳐 DB에 같은 장소가 두 번 들어가 있어도 한 번만 복원한다 — 화면이
     // DB와 달라지므로 첫 동기화에서 DB의 중복도 정리된다.
-    applyStoredDay(day, sd.dayIndex, dedupeStops(sd.stops));
+    applyStoredDay(day, local, dedupeStops(sd.stops));
     applied = true;
   });
 
@@ -973,13 +989,32 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   // SHORTLIST Step3의 "확정" 목록(숙소 4km 이내로 자동 필터링됨)이 아니라, 이 여행지에서
   // Brainstorm으로 분류한 장소 전체를 후보로 쓴다 — 숙소 근처만 보이던 문제 수정.
   // (loadPlaces가 이미 mood(VISIT/FOOD/ACTIVITY로 분류됨)가 있는 것만 불러온 상태)
+  // 여행지가 바뀌는 날(프라하 12/20 → 비엔나)은 이 여행지의 마지막 날이 하루를 가져가므로, 그날을 짤 수 있게
+  // 다음 여행지의 숙소·장소도 불러온다. 다음 여행지 장소는 그 마지막 날에만 후보로 보인다(candidateVisible).
+  const shape: DayShape = activeDestId
+    ? destDayShape(dests, activeDestId, trip)
+    : { base: 0, count: 0, lastIndex: 0, absorbedNext: null };
+  absorbedNextBasecamp = null;
+  nextDestPlaceIds = new Set();
+  if (shape.absorbedNext) {
+    const nextSegs = [...(await loadStaySegments(trip, shape.absorbedNext))].sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
+    const nextBcId = nextSegs[0]?.basecamp_place_id ?? null;
+    absorbedNextBasecamp = nextBcId ? placeById.get(nextBcId) ?? null : null;
+  }
+  const nextDest = shape.absorbedNext;
   candidatePlaces = [...placeById.values()].filter(
     (p) =>
       p.id !== basecampId &&
+      p.id !== absorbedNextBasecamp?.id &&
       p.lat != null &&
       p.lng != null &&
-      (!activeDest || placeBelongsToDestination(p, activeDest))
+      (!activeDest || placeBelongsToDestination(p, activeDest) || (!!nextDest && placeBelongsToDestination(p, nextDest)))
   );
+  if (nextDest && activeDest) {
+    candidatePlaces.forEach((p) => {
+      if (!placeBelongsToDestination(p, activeDest) && placeBelongsToDestination(p, nextDest)) nextDestPlaceIds.add(p.id);
+    });
+  }
 
   // 체류 일수 = 여행지 전체 기간 기준(숙소 나누기로 구간이 쪼개져 있어도 DAY는 전체 기간을
   // 다 채워야 함 — 활성 구간의 날짜만 쓰면 그 구간의 좁혀진 기간만큼만 DAY가 생기는 버그가 있었음)
@@ -994,36 +1029,40 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   // DAY 개수 = 숙박 일수 + 1 — 마지막 날(체크아웃/출국하는 날)도 "시작 숙소 → 마지막 공항"으로
   // 이동하는 실제 하루라 그 자체가 DAY여야 한다. nights만 쓰면 그 마지막 날이 통째로 빠져서
   // (예: 26~30일, 4박인데 DAY1~4까지만 생기고 30일이 아예 안 잡히는) 버그가 있었다.
-  const dayCount = Math.max(2, Math.min(nights, 10) + 1);
+  const dayCountRaw = Math.max(2, Math.min(nights, 10) + 1);
+  dayShape = activeDestId ? shape : { base: 0, count: dayCountRaw, lastIndex: dayCountRaw - 1, absorbedNext: null };
+  const dayCount = dayShape.count;
+  // 앞 여행지가 가져간 첫 날(base)은 건너뛰므로 화면의 첫 DAY는 base일 뒤 날짜다
+  if (dayRangeStartDate && dayShape.base > 0) {
+    const d0 = parseISODate(dayRangeStartDate);
+    d0.setDate(d0.getDate() + dayShape.base);
+    dayRangeStartDate = toISODate(d0);
+  }
 
   // 이 여행지 앞에 다른 여행지가 있으면(날짜순) 그만큼 DAY 번호를 밀어서, 여행 전체 기준으로
   // 이어지는 번호를 보여준다(예: 방콕 DAY1~3 다음 푸켓은 DAY4부터). 날짜가 비어 있는 여행지가
   // 섞여 있어도(아직 계획 중) 에러 없이 1일치로 계산해 넘어간다.
   dayNumberOffset = activeDestId ? dayNumberOffsetFor(dests, activeDestId, trip) : 0;
-  startsInTransit = (() => {
-    const real = dests.filter((d) => !isSyntheticDestination(d.id)).sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
-    const i = real.findIndex((d) => d.id === activeDestId);
-    return i > 0 && sharesBoundaryDay(real[i - 1], real[i]);
-  })();
 
   days = Array.from({ length: dayCount }, (_, i) => ({
     id: 'day-' + (i + 1),
     label: 'DAY ' + (dayNumberOffset + i + 1),
     stopIds: [],
   }));
-  activeDayId = days[0].id;
+  activeDayId = days[Math.min(Math.max(pendingDayIndex ?? 0, 0), days.length - 1)].id;
+  pendingDayIndex = null;
 
   // 저장된 동선이 있으면 그걸 복원(협업/새로고침). 없으면 전부 빈 DAY로 시작 —
   // 후보가 이제 Brainstorm 전체(숙소 근처만이 아님)라 자동으로 채우면 오히려 어수선해짐.
   // 사용자가 왼쪽 검색 패널·지도 클릭으로 직접 골라 담는다.
   let restored = false;
   if (activeDestId) {
-    const stored = await loadRoutePlan(activeDestId);
+    const stored = await loadRoutePlanShaped(activeDestId, dayShape);
     // 친구가 ROUTE에서 새로 담은 장소 등 내 첫 로딩 목록(mood 있는 것만)에 없는 장소도 불러온 뒤에
     // 복원한다 — 안 그러면 "없는 장소"로 보고 건너뛰고, 그 상태로 저장하면서 DB에서 지워 버린다.
     if (stored) await ensurePlacesLoaded(stored.flatMap((sd) => sd.stops.map((s) => s.placeId).filter((id): id is string => !!id)));
     restored = applyStoredPlan(stored);
-    syncedByDay = new Map((stored ?? []).map((sd) => [sd.dayIndex, sd.stops] as const));
+    syncedByDay = new Map((stored ?? []).map((sd) => [sd.dayIndex - dayShape.base, sd.stops] as const));
   }
 }
 
@@ -1128,6 +1167,18 @@ function dayDateLabel(dayIndex: number): string {
  *    머무는 것처럼 동선이 짜였던 버그가 있었다.
  */
 function basecampForDay(dayIndex: number): Place | null {
+  // 다음 여행지로 넘어가는 마지막 날은 다음 여행지(비엔나)의 숙소에서 끝난다
+  if (isAbsorbingDay(dayIndex) && absorbedNextBasecamp) return absorbedNextBasecamp;
+  return ownBasecampForDay(dayIndex);
+}
+
+/** 다음 여행지의 첫 날을 합쳐 받은 마지막 날인가 */
+function isAbsorbingDay(dayIndex: number): boolean {
+  return !!dayShape.absorbedNext && dayIndex === days.length - 1;
+}
+
+/** 이 여행지 자신의 숙소(다음 여행지로 넘어가는 날의 끝 숙소 대체를 적용하지 않은 값) */
+function ownBasecampForDay(dayIndex: number): Place | null {
   if (staySegments.length <= 1) return basecamp;
   const dateISO = dayDateISO(dayIndex);
   // ⚠️ end_date는 "체크아웃 날짜"라 다음 구간의 start_date와 같은 값을 공유한다(숙소 나누기가
@@ -1163,7 +1214,7 @@ function startHotelForDay(dayIndex: number): Place | null {
       return placeById.get(checkoutSeg.basecamp_place_id) ?? basecamp;
     }
   }
-  return basecampForDay(dayIndex);
+  return ownBasecampForDay(dayIndex);
 }
 
 /* ══════════════ 공항 정류지(DAY 1 도착 / 마지막 DAY 출발) ══════════════ */
@@ -1249,13 +1300,14 @@ function departureAirportPlace(): Place | null {
  * 체크아웃/체크인이 겹치면(예: 26~27 A호텔, 27~29 B호텔일 때 27일) 시작=A, 끝=B로 서로
  * 다르게 나온다 — startHotelForDay/basecampForDay 참고. */
 function dayAnchorIds(dayIndex: number): { startId: string | null; endId: string | null } {
-  const isFirstDay = dayIndex === 0;
+  // 도착 공항은 이 여행지에 실제로 도착하는 날(첫 날을 앞 여행지에 넘기지 않은 경우)에만 시작이 된다
+  const isFirstDay = dayIndex === 0 && dayShape.base === 0;
   const isLastDay = dayIndex === days.length - 1;
   const startHotel = startHotelForDay(dayIndex);
   const endHotel = basecampForDay(dayIndex);
-  // 앞 여행지에서 넘어오는 첫날: 도착 역·공항이 정해져 있으면 그곳, 아니면 시작점을 비워 사용자가 직접 넣게 한다(끝은 숙소)
-  const startPlace = isFirstDay ? arrivalAirportPlace() ?? (startsInTransit ? null : startHotel) : startHotel;
-  const endPlace = isLastDay ? departureAirportPlace() ?? endHotel : endHotel;
+  const startPlace = isFirstDay ? arrivalAirportPlace() ?? startHotel : startHotel;
+  // 다음 여행지로 넘어가는 마지막 날은 다음 여행지 숙소에서 끝난다(출발 역은 그 앞 경유지로 ensureDayAnchors가 넣는다)
+  const endPlace = isAbsorbingDay(dayIndex) ? endHotel : isLastDay ? departureAirportPlace() ?? endHotel : endHotel;
   return { startId: startPlace?.id ?? null, endId: endPlace?.id ?? null };
 }
 
@@ -1277,6 +1329,19 @@ function ensureDayAnchors(day: RouteDay): void {
   // — 어차피 "그 숙소에서 하루를 보낸다"는 의미는 한 번만 있어도 충분히 전달된다.
   if (endId && endId !== startId && !day.stopIds.includes(endId)) {
     day.stopIds.push(endId);
+  }
+
+  // 다음 여행지로 넘어가는 날: 이 여행지의 출발 역·공항이 정해져 있으면 다음 여행지 숙소(끝) 바로 앞에 한 번 넣는다
+  if (isAbsorbingDay(dayIndex)) {
+    const dep = departureAirportPlace();
+    if (dep && !day.stopIds.includes(dep.id)) {
+      const endIdx = endId ? day.stopIds.indexOf(endId) : -1;
+      day.stopIds.splice(endIdx === -1 ? day.stopIds.length : endIdx, 0, dep.id);
+    }
+    if (dep && activeDestDepartureTime) {
+      const key = timeKey(day.id, dep.id);
+      if (!timeOverride.has(key)) timeOverride.set(key, activeDestDepartureTime);
+    }
   }
 
   // DAY1 공항의 초기 도착 시각을 한 번 심어둔다(이미 사용자가 손으로 바꿔놨으면 덮어쓰지 않음)
@@ -1530,11 +1595,26 @@ function bindPage(container: HTMLElement): void {
   document.addEventListener('keydown', escHandler);
 }
 
-/* ── DAY 탭 ── */
+/* ── DAY 탭 ──
+ * 여행 전체의 DAY를 한 줄로 이어 보여준다 — 여행지를 따로 고르지 않아도 프라하 DAY 1~3 다음에 비엔나 DAY 4~가
+ * 나온다. 지금 여행지의 DAY는 그대로 열리고, 다른 여행지의 DAY를 누르면 그 여행지로 바꿔 그 DAY를 연다.
+ * 여행지가 바뀌는 날(프라하 12/20 → 비엔나)은 한 DAY라서 앞 여행지의 마지막 DAY가 그날을 가져간다. */
 function renderDayTabs(container: HTMLElement): void {
   const el = container.querySelector('#rt-daytabs') as HTMLElement;
   if (!el) return;
-  el.innerHTML =
+
+  const tripDests = allDestinations
+    .filter((d) => !isSyntheticDestination(d.id))
+    .sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
+  const multi = tripDests.length > 1 && !!currentTrip;
+  const dateLabelOf = (startISO: string | null, n: number): string => {
+    if (!startISO) return '';
+    const d = parseISODate(startISO);
+    d.setDate(d.getDate() + n);
+    return (d.getMonth() + 1) + '.' + String(d.getDate()).padStart(2, '0') + ' (' + ['일', '월', '화', '수', '목', '금', '토'][d.getDay()] + ')';
+  };
+
+  const activeTabsHtml = (): string =>
     days
       .map((d, i) => {
         const active = d.id === activeDayId;
@@ -1545,12 +1625,13 @@ function renderDayTabs(container: HTMLElement): void {
         }).length;
         const filled = realCount > 0;
         const color = dayColorFor(i);
+        const moveNote = isAbsorbingDay(i) && dayShape.absorbedNext ? ' · ' + activeDestName + ' → ' + dayShape.absorbedNext.name : '';
         return [
           i > 0 ? '<span class="rt-daytab-line" aria-hidden="true"></span>' : '',
           '<button type="button" class="rt-daytab' + (active ? ' active' : '') + '" data-day="' + d.id + '"' +
             ' aria-current="' + (active ? 'true' : 'false') + '"' +
             (active ? ' style="border-color:' + color + '"' : '') +
-            ' title="' + escapeHtml(d.label) + (filled ? ' · 장소 ' + realCount + '곳' : ' · 비어 있음') + '">',
+            ' title="' + escapeHtml(d.label) + moveNote + (filled ? ' · 장소 ' + realCount + '곳' : ' · 비어 있음') + '">',
           filled ? '  <span class="rt-daytab-filled" style="background:' + color + '" aria-hidden="true"></span>' : '',
           '  <span class="rt-daytab-label">' + escapeHtml(d.label) + '</span>',
           '  <span class="rt-daytab-date"' + (active ? ' style="color:' + color + '"' : '') + '>' + dayDateLabel(i) + '</span>',
@@ -1560,12 +1641,53 @@ function renderDayTabs(container: HTMLElement): void {
       .join('') +
     '<button type="button" class="rt-daytab-add" id="rt-day-add">' + IC_PLUS + ' DAY 추가</button>';
 
-  el.querySelectorAll('.rt-daytab').forEach((btn) => {
+  if (!multi) {
+    el.innerHTML = activeTabsHtml();
+  } else {
+    let offset = 0;
+    el.innerHTML = tripDests
+      .map((dest) => {
+        const shape = destDayShape(tripDests, dest.id, currentTrip!);
+        const isActive = dest.id === activeDestId;
+        const head = '<span class="rt-daytab-dest' + (isActive ? ' is-active' : '') + '">' + escapeHtml(dest.name) + '</span>';
+        let body: string;
+        if (isActive) {
+          body = activeTabsHtml();
+        } else {
+          const startISO = dest.start_date ?? currentTrip!.start_date ?? null;
+          body = Array.from({ length: shape.count }, (_, k) => [
+            k > 0 ? '<span class="rt-daytab-line" aria-hidden="true"></span>' : '',
+            '<button type="button" class="rt-daytab is-other" data-dest-id="' + dest.id + '" data-local="' + k + '"' +
+              ' title="' + escapeHtml(dest.name) + ' · DAY ' + (offset + k + 1) + '">',
+            '  <span class="rt-daytab-label">DAY ' + (offset + k + 1) + '</span>',
+            '  <span class="rt-daytab-date">' + dateLabelOf(startISO, shape.base + k) + '</span>',
+            '</button>',
+          ].join('')).join('');
+        }
+        offset += shape.count;
+        return '<span class="rt-daytab-group">' + head + body + '</span>';
+      })
+      .join('<span class="rt-daytab-gap" aria-hidden="true"></span>');
+  }
+
+  el.querySelectorAll('.rt-daytab[data-day]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeDayId = (btn as HTMLElement).dataset.day!;
       highlightedPlaceId = null;
       searchResultPlaces = []; // 검색 결과는 보던 DAY 맥락에 딸린 임시 상태라 전환 시 비움
       refreshAll(container, { refit: true });
+    });
+  });
+  // 다른 여행지의 DAY — 그 여행지로 바꿔서 그 DAY를 연다(저장 대기 중인 변경은 먼저 저장)
+  el.querySelectorAll('.rt-daytab.is-other').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = (btn as HTMLElement).dataset.destId;
+      const local = Number((btn as HTMLElement).dataset.local ?? 0);
+      if (!id || !currentTripId) return;
+      flushPendingSave();
+      pendingDayIndex = local;
+      setActiveDestinationId(currentTripId, id);
+      void renderRouteContent(container, currentTripId);
     });
   });
   el.querySelector('#rt-day-add')?.addEventListener('click', () => {
@@ -1680,7 +1802,7 @@ async function addSearchResultToDay(p: Place, container: HTMLElement, cacheSourc
   // 나가는(그리고 언젠가 만료되는) 문제를 피할 수 있다.
   if (g.photoUrl) g.photoUrl = await rehostPhoto(g.photoUrl, g.place_id);
   const mood = suggestGateFromCategory(p.category);
-  const result = await insertGooglePlace(currentTripId, activeDestId ?? undefined, mood, g, cacheSource);
+  const result = await insertGooglePlace(currentTripId, destinationForNewPlace(g.lat, g.lng) ?? undefined, mood, g, cacheSource);
   if (!result) {
     window.alert('장소를 담는 데 실패했어요. 잠시 후 다시 시도해주세요.');
     return;
@@ -1694,6 +1816,7 @@ async function addSearchResultToDay(p: Place, container: HTMLElement, cacheSourc
   });
   placeById.set(result.place.id, result.place);
   if (!candidatePlaces.some((cp) => cp.id === result.place.id)) candidatePlaces.push(result.place);
+  if (dayShape.absorbedNext && result.place.destination_id === dayShape.absorbedNext.id) nextDestPlaceIds.add(result.place.id);
   pushHistory();
   appendStopBeforeEndAnchor(activeDay(), result.place.id);
   closePlaceCard();
@@ -1723,9 +1846,33 @@ async function addExploreToDay(p: ExplorePlace, container: HTMLElement): Promise
   return candidatePlaces.some((cp) => cp.google_place_id === gr.place_id) ? 'added' : 'fail';
 }
 
+/**
+ * 새로 담는 장소가 속할 여행지. 다음 여행지로 넘어가는 마지막 날에는 두 여행지 중 숙소가 더 가까운 쪽
+ * (프라하 성은 프라하, 비엔나 오페라하우스는 비엔나)이고, 그 외엔 지금 여행지다.
+ */
+function destinationForNewPlace(lat: number | null | undefined, lng: number | null | undefined): string | null {
+  const next = dayShape.absorbedNext;
+  if (
+    next && lat != null && lng != null && basecamp && absorbedNextBasecamp &&
+    basecamp.lat != null && basecamp.lng != null && absorbedNextBasecamp.lat != null && absorbedNextBasecamp.lng != null &&
+    isAbsorbingDay(days.findIndex((d) => d.id === activeDayId))
+  ) {
+    const own = haversineKm(lat, lng, basecamp.lat, basecamp.lng);
+    const other = haversineKm(lat, lng, absorbedNextBasecamp.lat, absorbedNextBasecamp.lng);
+    return other < own ? next.id : activeDestId;
+  }
+  return activeDestId;
+}
+
+/** 다음 여행지(비엔나)의 장소는 그 여행지로 넘어가는 마지막 날에만 후보로 보인다 */
+function candidateVisible(p: Place): boolean {
+  return !nextDestPlaceIds.has(p.id) || isAbsorbingDay(days.findIndex((d) => d.id === activeDayId));
+}
+
 function filteredCandidates(): Place[] {
   const q = placeSearchQuery.trim().toLowerCase();
   return candidatePlaces.filter((p) => {
+    if (!candidateVisible(p)) return false;
     if (q && !p.name.toLowerCase().includes(q)) return false;
     if (activeCatFilters.size > 0 && !activeCatFilters.has(categoryMeta(p, false).key)) return false;
     return true;
@@ -1868,7 +2015,7 @@ function bindOptionsMenu(container: HTMLElement): void {
       menu.remove();
       // DB를 먼저 비우고 "맞춘 상태"도 빈 걸로 맞춘 뒤에 다시 그린다 — 안 그러면 비우기와 저장이 엇갈려
       // 방금 지운 동선이 되살아나거나 저장이 실패한다.
-      if (activeDestId) await clearRoutePlan(activeDestId);
+      if (activeDestId) await clearRoutePlan(activeDestId, currentTripId ?? undefined, dayShape);
       syncedByDay = new Map();
       baseUnknownDays = new Set();
       refreshAll(container, { refit: true });
@@ -2514,7 +2661,7 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
 
     const hotelIds = new Set(days.map((_, i) => [basecampForDay(i)?.id, startHotelForDay(i)?.id]).flat().filter(Boolean));
     const planPlaces = candidatePlaces.filter(
-      (p) => p.lat != null && p.lng != null && !p.id.startsWith('adhoc-') && !isRevisitId(p.id) && p.mood !== '숙소' && !hotelIds.has(p.id)
+      (p) => !nextDestPlaceIds.has(p.id) && p.lat != null && p.lng != null && !p.id.startsWith('adhoc-') && !isRevisitId(p.id) && p.mood !== '숙소' && !hotelIds.has(p.id)
     );
     if (planPlaces.length === 0) {
       window.alert('일정에 넣을 장소가 없어요. Brainstorm에서 장소를 분류해 주세요.');
@@ -2589,8 +2736,6 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
         if (!placeById.has(arrPlace.id)) { placeById.set(arrPlace.id, arrPlace); candidatePlaces.push(arrPlace); }
         ids.push(arrPlace.id);
         if (arr?.time) timeOverride.set(timeKey(day.id, arrPlace.id), arr.time);
-      } else if (i === 0 && startsInTransit) {
-        // 앞 여행지에서 넘어오는 날 — 시작점을 비워 둔다(사용자가 역·공항을 직접 넣음)
       } else {
         const h = startHotelForDay(i);
         if (h) ids.push(h.id);
@@ -2623,6 +2768,8 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
           if (t != null) timeOverride.set(timeKey(day.id, depPlace.id), minToHHMM(Math.max(0, t - (dep.mode === 'FLIGHT' ? 120 : 30))));
           memoStore.set(depPlace.id, (dep.mode === 'FLIGHT' ? '비행기 ' : dep.mode === 'TRAIN' ? '기차 ' : '') + dep.time + ' 출발' + (dep.source ? ' · ' + dep.source : ''));
         }
+        // 다음 여행지로 넘어가는 날은 출발 역 뒤에 다음 여행지 숙소로 끝난다
+        if (isAbsorbingDay(i) && endHotel && !ids.includes(endHotel.id)) ids.push(endHotel.id);
       } else if (endHotel && !ids.includes(endHotel.id)) {
         ids.push(endHotel.id);
       } else if (endHotel) {
@@ -3817,6 +3964,7 @@ function drawRouteOnMap(refit: boolean): void {
   candidatePlaces.forEach((p) => {
     if (p.lat == null || p.lng == null) return;
     if (day.stopIds.includes(p.id)) return;
+    if (!candidateVisible(p)) return;
     const marker = buildMarkerV2(g, p, { isBasecamp: false, included: false, highlighted: p.id === focusId, otherDay: otherDayNumberOf(p.id) != null });
     marker.addListener('click', () => handlePinClick(g, p));
     mapMarkers.push(marker);
@@ -4061,7 +4209,7 @@ function fitRouteBounds(): void {
   const dayBasecamp = basecampForDay(days.findIndex((d) => d.id === day.id));
   const pts: Place[] = [];
   if (dayBasecamp) pts.push(dayBasecamp);
-  candidatePlaces.forEach((p) => pts.push(p));
+  candidatePlaces.forEach((p) => { if (candidateVisible(p)) pts.push(p); });
   const withCoords = pts.filter((p) => p.lat != null && p.lng != null);
   if (withCoords.length === 0) return;
   if (withCoords.length === 1) {

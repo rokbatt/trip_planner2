@@ -25,7 +25,9 @@ describe('planSpans', () => {
     // 일부러 거꾸로 넣는다 — 입력 순서와 상관없이 날짜순이어야 한다
     const spans = planSpans([PKT, BKK], TRIP);
     expect(spans.map((s) => s.dest.name)).toEqual(['방콕', '푸켓']);
-    expect(spans.map((s) => s.count)).toEqual([4, 5]);
+    // 방콕 10/26~10/29(4일), 푸켓은 10/29에 도착 — 그 하루는 방콕 마지막 날이라 푸켓은 10/30부터 4일
+    expect(spans.map((s) => s.count)).toEqual([4, 4]);
+    expect(spans.map((s) => s.base)).toEqual([0, 1]);
     expect(spans.map((s) => s.offset)).toEqual([0, 4]); // 푸켓은 DAY 5부터
   });
 
@@ -37,16 +39,23 @@ describe('planSpans', () => {
     }
   });
 
-  it('DAY 개수는 destinationDayCount와 같다', () => {
+  it('DAY 개수는 destinationDayCount에서 앞 여행지에 넘긴 날(base)을 뺀 값이다', () => {
     for (const span of planSpans([BKK, PKT], TRIP)) {
-      expect(span.count).toBe(destinationDayCount(span.dest, TRIP));
+      expect(span.count).toBe(destinationDayCount(span.dest, TRIP) - span.base);
     }
+  });
+
+  it('날짜가 하루 떨어진 여행지는 첫 날을 넘기지 않는다', () => {
+    const LATER = dest('d-later', '치앙마이', '2026-11-03', '2026-11-05');
+    const spans = planSpans([PKT, LATER], TRIP);
+    expect(spans.map((s) => s.base)).toEqual([0, 0]);
+    expect(spans[1].offset).toBe(spans[0].count);
   });
 
   it('여행지가 셋이어도 번호가 끊기지 않고 이어진다', () => {
     const CNX = dest('d-cnx', '치앙마이', '2026-11-02', '2026-11-04'); // 2박 → 3개
     const spans = planSpans([CNX, PKT, BKK], TRIP);
-    expect(spans.map((s) => s.offset)).toEqual([0, 4, 9]);
+    expect(spans.map((s) => s.offset)).toEqual([0, 4, 8]); // 푸켓 4일(10/30~11/02) 뒤 치앙마이는 11/02 도착이라 그 하루는 푸켓이 가져간다
   });
 
   it('합성 여행지(아직 DB 행이 없는 임시값)는 뺀다', () => {

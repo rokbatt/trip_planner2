@@ -43,7 +43,9 @@ import { supabase } from '../supabase';
 import { store } from '../store';
 import { navigate } from '../router';
 import { goPro } from '../pay/proEntry';
-import { subscribeRoutePlan, unsubscribeRoutePlan, resetRouteStorageProbe, loadRoutePlan, saveRouteDay } from '../route/routeStore';
+import { subscribeRoutePlan, unsubscribeRoutePlan, resetRouteStorageProbe, loadRoutePlanShaped, saveRouteDayShaped } from '../route/routeStore';
+import { destDayShape } from '../trips/destinations';
+import type { DayShape } from '../trips/destinations';
 import type { StoredStop } from '../route/routeStore';
 import { loadTripDayModel, scheduleFor, mealSlotOfStop, stopLegKey, todaysHoursLine, hoursWarning, toStoredStops } from '../timeline/dayModel';
 import type { TlDay, TlStop, DaySchedule, RealLegMap, ProgressMap, StopProgress, HoursWarning } from '../timeline/dayModel';
@@ -1733,6 +1735,11 @@ function reorderHintHtml(day: TlDay): string {
   return '<p class="mb-reorder-hint">' + IC.grip + '<span>카드를 꾹 눌러 끌면 순서를 바꿀 수 있어요</span></p>';
 }
 
+/** 그 DAY가 속한 여행지의 저장 규칙 — 여행지가 바뀌는 날은 앞 여행지의 마지막 날이 하루를 가져간다 */
+function shapeOfDay(day: TlDay): DayShape {
+  return destDayShape(allDestinations, day.destId, currentTrip as NonNullable<typeof currentTrip>);
+}
+
 async function reorderActiveDay(from: number, to: number): Promise<void> {
   const day = activeDay();
   if (!day?.destId || !currentTripId || reorderBusy || from === to) return;
@@ -1761,11 +1768,12 @@ async function reorderActiveDay(from: number, to: number): Promise<void> {
   // ② 저장
   let result: 'ok' | 'conflict' | 'failed' | 'partial' = 'failed';
   try {
-    const remote = await loadRoutePlan(destId);
+    const shape = shapeOfDay(day);
+    const remote = await loadRoutePlanShaped(destId, shape);
     const remoteDay = remote?.find((d) => d.dayIndex === dayIndex)?.stops ?? null;
     if (remote == null || remoteDay == null) result = 'failed';
     else if (!sameStops(normalize(remoteDay), base)) result = 'conflict';
-    else result = await saveRouteDay(tripId, destId, dayIndex, toStoredStops(day));
+    else result = await saveRouteDayShaped(tripId, destId, dayIndex, toStoredStops(day), shape);
   } catch (e) {
     console.error('[Mobile] 순서 저장 실패:', e);
     result = 'failed';
@@ -2809,13 +2817,14 @@ async function addExToDay(dayIdx: number): Promise<void> {
     const place = await ensureExSaved(p, day.destId);
     if (!place) { exNotice = '일정에 넣지 못했어요(장소 저장 실패).'; return; }
     // 다른 사람이 방금 고쳤을 수 있으니 DB의 최신 상태에 붙인다
-    const plan = (await loadRoutePlan(day.destId)) ?? [];
+    const shape = shapeOfDay(day);
+    const plan = (await loadRoutePlanShaped(day.destId, shape)) ?? [];
     const stored = plan.find((d) => d.dayIndex === day.dayIndex)?.stops ?? [];
     const stops: StoredStop[] = [
       ...stored,
       { placeId: place.id, customName: null, customLat: null, customLng: null, arriveTime: null, memo: null, travelMode: null, purpose: null, customDwellMin: null },
     ];
-    const result = await saveRouteDay(currentTripId, day.destId, day.dayIndex, stops);
+    const result = await saveRouteDayShaped(currentTripId, day.destId, day.dayIndex, stops, shape);
     if (result !== 'ok') { exNotice = result === 'partial' ? '저장 중 문제가 생겼어요. PC ROUTE에서 그 날을 확인해 주세요.' : '일정에 넣지 못했어요. 잠시 뒤 다시 시도해 주세요.'; return; }
     exAddedDays.set(p.id, [...(exAddedDays.get(p.id) ?? []), day.dayNumber].sort((a, b) => a - b));
     exDayPicker = false;

@@ -23,10 +23,11 @@ import {
   loadStaySegments,
   isSyntheticDestination,
   dayNumberOffsetFor,
-  destinationDayCount,
+  destDayShape,
 } from '../trips/destinations';
+import type { DayShape } from '../trips/destinations';
 import { planSpans } from './tripSpans';
-import { loadRoutePlan, isRouteStorageReady } from '../route/routeStore';
+import { loadRoutePlanShaped, isRouteStorageReady } from '../route/routeStore';
 import type { StoredStop } from '../route/routeStore';
 import {
   estimateLegBetween,
@@ -446,12 +447,14 @@ async function loadPlaces(tripId: string): Promise<Place[]> {
  * 정류지·시각이 다르면 그 자체가 버그이기 때문이다(파일 머리말).
  *
  * `offset`은 이 여행지 앞에 이미 지나간 DAY 수다. DAY 라벨·번호가 여행 전체 기준으로 이어진다.
+ * `shape`는 여행지가 바뀌는 날의 배치다 — 앞 여행지에 넘긴 첫 날은 빼고, 다음 여행지의 첫 날은 마지막 날에 합친다.
  */
 async function buildDestinationDays(
   trip: Trip,
   dest: TripDestination | null,
   placeById: Map<string, Place>,
-  offset: number
+  offset: number,
+  shape: DayShape
 ): Promise<{ days: TlDay[]; ctx: DayModelContext; staySegments: StaySegment[]; destId: string | null; storageReady: boolean }> {
   const destId = dest && !isSyntheticDestination(dest.id) ? dest.id : null;
 
@@ -463,30 +466,35 @@ async function buildDestinationDays(
       (id): id is string => !!id
     )
   );
+  // 마지막 날이 다음 여행지(비엔나)의 숙소에서 끝나므로 그 숙소도 "숙소"로 알아봐야 한다
+  if (shape.absorbedNext) {
+    (await loadStaySegments(trip, shape.absorbedNext)).forEach((s) => {
+      if (s.basecamp_place_id) basecampIds.add(s.basecamp_place_id);
+    });
+  }
   const airportPlaceByName = buildAirportPlaceMap(trip, dest);
   const ctx: DayModelContext = { placeById, basecampIds, airportPlaceByName };
 
-  // DAY 개수 = 숙박 일수 + 1 (ROUTE와 같은 계산 — 마지막 출국일도 하나의 DAY다)
+  // DAY 개수 = 숙박 일수 + 1 (ROUTE와 같은 계산 — 마지막 출국일도 하나의 DAY다). 앞 여행지가 가져간 첫 날(base)은 뺀다.
+  // dayIndex는 저장된 day_index 그대로라서 배열 위치(k)와 base만큼 다르다.
   const start = dest?.start_date ?? trip.start_date;
-  const dayCount = destinationDayCount(dest, trip);
-
-  const days: TlDay[] = Array.from({ length: dayCount }, (_, i) => ({
-    dayIndex: i,
+  const days: TlDay[] = Array.from({ length: shape.count }, (_, k) => ({
+    dayIndex: k + shape.base,
     destId,
     destName: dest?.name ?? null,
-    dayNumber: offset + i + 1,
-    label: 'DAY ' + (offset + i + 1),
-    date: start ? shiftDate(start, i) : null,
+    dayNumber: offset + k + 1,
+    label: 'DAY ' + (offset + k + 1),
+    date: start ? shiftDate(start, k + shape.base) : null,
     stops: [] as TlStop[],
   }));
 
   if (!destId) return { days, ctx, staySegments, destId: null, storageReady: false };
 
-  const stored = await loadRoutePlan(destId);
+  const stored = await loadRoutePlanShaped(destId, shape);
   const storageReady = isRouteStorageReady();
   if (stored) {
     stored.forEach((sd) => {
-      const day = days[sd.dayIndex];
+      const day = days[sd.dayIndex - shape.base];
       if (!day) return; // 기간이 줄어들어 남은 DAY는 조용히 무시 (ROUTE와 같은 처리)
       day.stops = sd.stops.map((s, i) => toStop(ctx, s, sd.dayIndex, i));
     });
@@ -507,7 +515,7 @@ async function loadActiveOnly(
   // ROUTE와 같은 계산 — 이 여행지 앞에 다른 여행지가 있으면 그만큼 DAY 번호를 밀어서
   // 여행 전체 기준으로 이어지는 번호를 보여준다(예: 방콕 DAY1~3 다음 푸켓은 DAY4부터).
   const offset = activeId ? dayNumberOffsetFor(destinations, activeId, trip) : 0;
-  const built = await buildDestinationDays(trip, dest, placeById, offset);
+  const built = await buildDestinationDays(trip, dest, placeById, offset, destDayShape(destinations, activeId, trip));
 
   return {
     days: built.days,
@@ -550,7 +558,7 @@ export async function loadTripDayModel(trip: Trip): Promise<DayModel> {
   if (spans.length <= 1) return loadActiveOnly(trip, placeById, destinations);
 
   const built = await Promise.all(
-    spans.map((span) => buildDestinationDays(trip, span.dest, placeById, span.offset))
+    spans.map((span) => buildDestinationDays(trip, span.dest, placeById, span.offset, span.shape))
   );
 
   const basecampIds = new Set<string>();
