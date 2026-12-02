@@ -731,6 +731,12 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
   transition: background var(--rt-ease), border-color var(--rt-ease);
 }
 .rt-panel-foot-toggle:hover { background: #F5FBFE; border-color: var(--rt-sky); }
+/* 마우스가 있는 기기에선 박스에 올렸을 때만 보인다(터치 기기는 올릴 수 없으니 늘 보임) */
+@media (hover: hover) {
+  .rt-panel-foot-toggle { opacity: 0; pointer-events: none; transition: opacity 160ms ease, background var(--rt-ease), border-color var(--rt-ease); }
+  .rt-panel-foot:hover .rt-panel-foot-toggle,
+  .rt-panel-foot-toggle:focus-visible { opacity: 1; pointer-events: auto; }
+}
 .rt-panel-foot-toggle svg { width: 16px; height: 16px; transform: rotate(90deg); transition: transform 250ms ease; }
 .rt-panel-foot.is-collapsed .rt-panel-foot-toggle svg { transform: rotate(-90deg); }
 .rt-panel-foot.is-collapsed .rt-panel-foot-body { display: none; }
