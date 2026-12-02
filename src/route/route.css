@@ -721,17 +721,17 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
 /* 요약·버튼 박스 — 맨 위 가운데 손잡이로 접기/펼치기 */
 .rt-panel-foot { position: relative; flex-shrink: 0; display: flex; flex-direction: column; border-top: var(--rt-dash); }
 .rt-panel-foot.is-collapsed { padding-top: 20px; }
-/* 위쪽 선 한가운데에 걸친 알약 손잡이 — 접힌 상태에서도 항상 보인다 */
+/* 위쪽 선 한가운데에 걸친 손잡이 — 좌측 패널 접기 버튼(.rt-collapse-toggle)과 같은 박스·색(가로로 눕힌 크기) */
 .rt-panel-foot-toggle {
-  position: absolute; top: -12px; left: 50%; transform: translateX(-50%); z-index: 3;
-  display: flex; align-items: center; justify-content: center; gap: 4px;
-  height: 24px; padding: 0 12px 0 14px; border-radius: 12px;
-  border: 1px solid var(--rt-line-strong, #CBD5E1); background: #fff; color: var(--rt-ink-2, #475569);
-  font: 700 11px/1 inherit; font-family: inherit; cursor: pointer; box-shadow: 0 1px 4px rgba(11,42,92,0.12);
-  transition: background var(--rt-ease), color var(--rt-ease), border-color var(--rt-ease);
+  position: absolute; top: -13px; left: 50%; transform: translateX(-50%); z-index: 3;
+  width: 46px; height: 26px; padding: 0; border-radius: 9px;
+  border: 1px solid var(--rt-line); background: #fff; color: var(--rt-ink);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  box-shadow: var(--rt-shadow-md);
+  transition: background var(--rt-ease), border-color var(--rt-ease);
 }
-.rt-panel-foot-toggle:hover { background: var(--rt-ice, #F1F8FF); color: var(--rt-ink, #0F172A); border-color: var(--rt-sky, #7DB8E8); }
-.rt-panel-foot-toggle svg { width: 13px; height: 13px; transform: rotate(90deg); transition: transform 200ms ease; }
+.rt-panel-foot-toggle:hover { background: #F5FBFE; border-color: var(--rt-sky); }
+.rt-panel-foot-toggle svg { width: 16px; height: 16px; transform: rotate(90deg); transition: transform 250ms ease; }
 .rt-panel-foot.is-collapsed .rt-panel-foot-toggle svg { transform: rotate(-90deg); }
 .rt-panel-foot.is-collapsed .rt-panel-foot-body { display: none; }
 .rt-panel-foot .rt-panel-summary { border-top: none; }
