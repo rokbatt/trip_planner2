@@ -70,6 +70,7 @@
 }
 .rt-daytabs::-webkit-scrollbar { display: none; }
 .rt-daytabs.is-dragging { cursor: grabbing; }
+.rt-daytabs.is-switching { opacity: 0.55; pointer-events: none; transition: opacity 120ms ease; }
 .rt-daytabs.is-dragging .rt-daytab { pointer-events: none; }
 .rt-daytab, .rt-daytab-line, .rt-daytab-dest, .rt-daytab-destnav, .rt-daytab-add { flex-shrink: 0; }
 .rt-daytab {

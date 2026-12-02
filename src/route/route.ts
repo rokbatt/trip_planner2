@@ -1677,17 +1677,75 @@ function renderDayTabs(container: HTMLElement): void {
   el.querySelectorAll('.rt-daytab-destnav').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = (btn as HTMLElement).dataset.destId;
-      if (!id || !currentTripId) return;
-      flushPendingSave();
-      pendingDayIndex = (btn as HTMLElement).dataset.to === 'last' ? Number.MAX_SAFE_INTEGER : 0;
-      setActiveDestinationId(currentTripId, id);
-      void renderRouteContent(container, currentTripId);
+      if (!id) return;
+      void switchDestinationInPlace(container, id, (btn as HTMLElement).dataset.to === 'last' ? Number.MAX_SAFE_INTEGER : 0);
     });
   });
   el.querySelector('#rt-day-add')?.addEventListener('click', () => {
     addDayAtEnd();
     refreshAll(container, { refit: true });
   });
+}
+
+/**
+ * 여행지 바꾸기 — 페이지를 새로 그리지 않고(지도·툴바·패널 그대로) 그 여행지의 데이터만 다시 불러와
+ * DAY 탭·좌우 패널·지도 표시만 바꾼다. 보던 여행지의 저장 대기 변경은 먼저 저장한다.
+ */
+let destSwitching = false;
+async function switchDestinationInPlace(container: HTMLElement, destId: string, dayIndex: number): Promise<void> {
+  if (destSwitching || !currentTripId || !currentTrip || destId === activeDestId) return;
+  destSwitching = true;
+  const tabs = container.querySelector('#rt-daytabs') as HTMLElement | null;
+  tabs?.classList.add('is-switching');
+  try {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (syncPromise || isPlanDirty()) await syncPlan();
+
+    resetDestinationState();
+    setActiveDestinationId(currentTripId, destId);
+    pendingDayIndex = dayIndex;
+    const places = await loadPlaces(currentTripId);
+    await buildFromShortlist(currentTrip, places);
+    if (!basecamp) {
+      // 숙소를 아직 안 정한 여행지는 안내 화면이 필요하다 — 그때만 전체를 다시 그린다
+      void renderRouteContent(container, currentTripId);
+      return;
+    }
+    closePlaceCard();
+    refreshAll(container, { refit: true });
+    updateUndoRedoState(container);
+  } finally {
+    destSwitching = false;
+    tabs?.classList.remove('is-switching');
+  }
+}
+
+/** 여행지에 딸린 화면 상태만 비운다(지도·DOM·이벤트·실시간 구독은 그대로) — buildFromShortlist가 다시 채운다 */
+function resetDestinationState(): void {
+  if (remoteReloadTimer) { clearTimeout(remoteReloadTimer); remoteReloadTimer = null; }
+  if (syncRetryTimer) { clearTimeout(syncRetryTimer); syncRetryTimer = null; }
+  document.querySelector('.rt-ai-modal-backdrop')?.remove();
+  aiPlanNotice = null;
+  aiPlanUndo = null;
+  syncedByDay = new Map();
+  baseUnknownDays = new Set();
+  basecamp = null;
+  staySegments = [];
+  candidatePlaces = [];
+  days = [];
+  activeDayId = '';
+  highlightedPlaceId = null;
+  hoveredPlaceId = null;
+  adhocMode = false;
+  searchResultPlaces = [];
+  searchContext = null;
+  renderedResultsSig = '';
+  historyByDay = new Map();
+  memoStore.clear();
+  customDwellStore.clear();
+  timeOverride.clear();
+  legModeOverride.clear();
+  lodgingRevisitPurpose.clear();
 }
 
 function addDayAtEnd(): void {
@@ -2117,8 +2175,7 @@ function openRouteDestSwitcher(container: HTMLElement, anchor: HTMLElement): voi
       const id = (b as HTMLElement).dataset.destId;
       pop.remove();
       if (!id || id === activeDestId || !currentTripId) return;
-      setActiveDestinationId(currentTripId, id);
-      void renderRouteContent(container, currentTripId);
+      void switchDestinationInPlace(container, id, 0);
     });
   });
 
