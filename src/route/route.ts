@@ -23,6 +23,7 @@ import {
   placeBelongsToDestination,
   updateDestination,
   dayNumberOffsetFor,
+  sharesBoundaryDay,
   setActiveDestinationId,
 } from '../trips/destinations';
 import {
@@ -283,6 +284,8 @@ let activeDestName = '';
 /** 이 여행지 앞에 오는(날짜순) 다른 여행지들의 DAY 수 합 — DAY 라벨이 여행 전체 기준으로
  *  이어지도록(예: 방콕 3일 뒤 푸켓은 DAY 4부터) 더해준다. dest.destinationDayCount 참고. */
 let dayNumberOffset = 0;
+/** 앞 여행지에서 넘어오는 날이 이 여행지의 첫 날(같은 날짜)인가 — 그날은 숙소에서 시작하지 않는다(기차역·공항이거나 사용자가 직접 정함) */
+let startsInTransit = false;
 /** 이 트립의 전체 여행지 목록 — 옵션 메뉴의 "여행지 변경"에서 고를 목록으로 쓴다 */
 let allDestinations: TripDestination[] = [];
 
@@ -997,6 +1000,11 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   // 이어지는 번호를 보여준다(예: 방콕 DAY1~3 다음 푸켓은 DAY4부터). 날짜가 비어 있는 여행지가
   // 섞여 있어도(아직 계획 중) 에러 없이 1일치로 계산해 넘어간다.
   dayNumberOffset = activeDestId ? dayNumberOffsetFor(dests, activeDestId, trip) : 0;
+  startsInTransit = (() => {
+    const real = dests.filter((d) => !isSyntheticDestination(d.id)).sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
+    const i = real.findIndex((d) => d.id === activeDestId);
+    return i > 0 && sharesBoundaryDay(real[i - 1], real[i]);
+  })();
 
   days = Array.from({ length: dayCount }, (_, i) => ({
     id: 'day-' + (i + 1),
@@ -1245,7 +1253,8 @@ function dayAnchorIds(dayIndex: number): { startId: string | null; endId: string
   const isLastDay = dayIndex === days.length - 1;
   const startHotel = startHotelForDay(dayIndex);
   const endHotel = basecampForDay(dayIndex);
-  const startPlace = isFirstDay ? arrivalAirportPlace() ?? startHotel : startHotel;
+  // 앞 여행지에서 넘어오는 첫날: 도착 역·공항이 정해져 있으면 그곳, 아니면 시작점을 비워 사용자가 직접 넣게 한다(끝은 숙소)
+  const startPlace = isFirstDay ? arrivalAirportPlace() ?? (startsInTransit ? null : startHotel) : startHotel;
   const endPlace = isLastDay ? departureAirportPlace() ?? endHotel : endHotel;
   return { startId: startPlace?.id ?? null, endId: endPlace?.id ?? null };
 }
@@ -2580,6 +2589,8 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
         if (!placeById.has(arrPlace.id)) { placeById.set(arrPlace.id, arrPlace); candidatePlaces.push(arrPlace); }
         ids.push(arrPlace.id);
         if (arr?.time) timeOverride.set(timeKey(day.id, arrPlace.id), arr.time);
+      } else if (i === 0 && startsInTransit) {
+        // 앞 여행지에서 넘어오는 날 — 시작점을 비워 둔다(사용자가 역·공항을 직접 넣음)
       } else {
         const h = startHotelForDay(i);
         if (h) ids.push(h.id);
