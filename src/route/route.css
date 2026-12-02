@@ -93,6 +93,16 @@
 }
 .rt-daytab-add:hover { border-color: var(--rt-blue); background: var(--rt-ice); }
 .rt-daytab-add svg { width: 12px; height: 12px; }
+/* 여러 여행지를 한 줄로 이을 때: 여행지 이름 + 그 여행지의 DAY들 */
+.rt-daytab-group { display: flex; align-items: flex-end; gap: 0; }
+.rt-daytab-dest {
+  align-self: flex-end; margin: 0 8px 11px 0; padding: 2px 8px; border-radius: 999px;
+  background: var(--rt-mist); color: var(--rt-ink-3); font-size: 10.5px; font-weight: 700; white-space: nowrap;
+}
+.rt-daytab-dest.is-active { background: var(--rt-ice); color: var(--rt-blue); }
+.rt-daytab-gap { width: 1px; height: 28px; margin: 0 14px 6px; background: var(--rt-line-strong); flex-shrink: 0; }
+.rt-daytab.is-other { opacity: 0.72; }
+.rt-daytab.is-other:hover { opacity: 1; }
 
 .rt-toolbar-right { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .rt-to-timeline-top {

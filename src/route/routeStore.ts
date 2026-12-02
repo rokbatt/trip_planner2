@@ -21,6 +21,7 @@ import { supabase } from '../supabase';
 import type { Database } from '../types/database';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { mapStopKeys, hasKeyChanges } from './progressRemap';
+import type { DayShape } from '../trips/destinations';
 
 type RouteDayRow = Database['public']['Tables']['route_days']['Row'];
 type RouteStopRow = Database['public']['Tables']['route_stops']['Row'];
@@ -312,11 +313,75 @@ async function remapProgress(
   if (insErr) console.warn('[Route] 진행 기록 이동 실패:', insErr.message);
 }
 
+/**
+ * 여행지가 바뀌는 날(프라하 12/20 → 비엔나 12/20)은 **하루**다. 그 하루는 앞 여행지의 마지막 날이 가져가므로
+ * (DayShape), 비엔나의 day_index 0에 예전에 저장된 정류지는 프라하 마지막 날 뒤에 이어 붙여 읽고,
+ * 프라하 마지막 날을 저장할 때 비엔나 day_index 0은 비운다. 읽기·저장·초기화는 모두 이 *Shaped 함수를 지난다.
+ */
+/** 읽어 온 두 여행지의 동선을 DayShape대로 맞춘다(순수) — 앞 여행지에 넘긴 날은 빼고, 다음 여행지의 첫 날은 마지막 날 뒤에 붙인다 */
+export function shapeStoredPlan(own: StoredDay[], next: StoredDay[] | null, shape: DayShape): StoredDay[] {
+  let out = shape.base > 0 ? own.filter((d) => d.dayIndex >= shape.base) : own;
+  const first = shape.absorbedNext ? next?.find((d) => d.dayIndex === 0)?.stops ?? [] : [];
+  if (first.length > 0) {
+    const last = out.find((d) => d.dayIndex === shape.lastIndex);
+    out = last
+      ? out.map((d) => (d === last ? { ...d, stops: [...d.stops, ...first] } : d))
+      : [...out, { dayIndex: shape.lastIndex, stops: first }];
+  }
+  return out;
+}
+
+export async function loadRoutePlanShaped(destinationId: string, shape: DayShape): Promise<StoredDay[] | null> {
+  const plan = await loadRoutePlan(destinationId);
+  if (!plan) return null;
+  let next: StoredDay[] | null = null;
+  if (shape.absorbedNext) {
+    next = await loadRoutePlan(shape.absorbedNext.id);
+    if (!next) return null; // 읽지 못했으면 "비었다"로 오해하지 않게 실패로 돌려준다
+  }
+  return shapeStoredPlan(plan, next, shape);
+}
+
+export async function saveRouteDayShaped(
+  tripId: string,
+  destinationId: string,
+  dayIndex: number,
+  stops: StoredStop[],
+  shape: DayShape
+): Promise<SaveResult> {
+  const result = await saveRouteDay(tripId, destinationId, dayIndex, stops);
+  if (result === 'ok' && shape.absorbedNext && dayIndex === shape.lastIndex) {
+    await emptyRouteDayIfAny(tripId, shape.absorbedNext.id, 0);
+  }
+  return result;
+}
+
+/** 그 DAY 행에 정류지가 남아 있을 때만 비운다 — 행이 없으면 만들지 않는다 */
+export function emptyRouteDayIfAny(tripId: string, destinationId: string, dayIndex: number): Promise<void> {
+  const run = saveQueue.then(async () => {
+    if (storageAvailable === false) return;
+    const { data: row } = await supabase
+      .from('route_days')
+      .select('id')
+      .eq('destination_id', destinationId)
+      .eq('day_index', dayIndex)
+      .maybeSingle();
+    if (!row) return;
+    const { count } = await supabase.from('route_stops').select('id', { count: 'exact', head: true }).eq('route_day_id', row.id);
+    if (!count) return;
+    await replaceRouteDay(tripId, destinationId, dayIndex, []);
+  });
+  saveQueue = run.catch(() => undefined);
+  return run;
+}
+
 /** 이 여행지의 모든 DAY 삭제 (동선 전체 초기화) */
-export async function clearRoutePlan(destinationId: string): Promise<void> {
+export async function clearRoutePlan(destinationId: string, tripId?: string, shape?: DayShape): Promise<void> {
   if (storageAvailable === false) return;
   const { error } = await supabase.from('route_days').delete().eq('destination_id', destinationId);
   if (error && !isMissingTable(error)) console.error('[Route] 동선 초기화 실패:', error.message);
+  // 다음 여행지의 첫 날을 가져온 여행지면 그쪽에 남은 정류지도 비운다 — 안 비우면 초기화한 날에 다시 나타난다
+  if (tripId && shape?.absorbedNext) await emptyRouteDayIfAny(tripId, shape.absorbedNext.id, 0);
 }
 
 /* ══════════════ 실시간 동기화 ══════════════ */

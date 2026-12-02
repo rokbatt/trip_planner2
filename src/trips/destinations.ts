@@ -285,26 +285,56 @@ export function destinationDayCount(dest: TripDestination | null, trip: Trip): n
 
 /**
  * 앞 여행지의 마지막 날(이동·출국일)과 이 여행지의 첫 날이 같은 달력 날짜인가.
- * 그렇다면 그날은 앞 여행지에서 **이동해 오는 날**이다(프라하 12/20 → 비엔나 12/20). 이 날은 숙소에서
- * 시작하는 보통의 하루가 아니라서 ROUTE가 시작 정류지를 숙소로 고정하지 않는다.
- * (DAY 번호는 여행지마다 이어서 센다 — 서류·진행 기록이 그 번호로 저장돼 있어 바꾸지 않는다.)
+ * 그렇다면 그날은 **하루**다 — 프라하 12/20(DAY 3)에 비엔나로 넘어가면 비엔나 12/20도 DAY 3이지
+ * DAY 4가 아니다. 그 하루는 앞 여행지(프라하)의 마지막 날이 가져가고, 다음 여행지(비엔나)의 DAY는
+ * 그다음 날(12/21)부터 센다.
  */
 export function sharesBoundaryDay(prev: TripDestination | null | undefined, next: TripDestination): boolean {
   return !!prev?.end_date && !!next.start_date && prev.end_date === next.start_date;
 }
 
+/** 한 여행지의 DAY 배치 — 앞 여행지에 첫 날을 내준 만큼(base) 건너뛰고, 다음 여행지의 첫 날을 마지막 날로 받는다 */
+export interface DayShape {
+  /** 저장된 day_index 0..base-1은 앞 여행지의 마지막 날이 가져갔다(0 또는 1) */
+  base: number;
+  /** 보이는 DAY 개수(= 전체 DAY 수 − base) */
+  count: number;
+  /** 저장된 day_index로 본 마지막 날 — 다음 여행지로 넘어가는 날이면 그 날이 둘을 합친 하루다 */
+  lastIndex: number;
+  /** 마지막 날에 첫 날을 합쳐 주는 다음 여행지(없으면 null) */
+  absorbedNext: TripDestination | null;
+}
+
+function sortedReal(dests: TripDestination[]): TripDestination[] {
+  return dests
+    .filter((d) => !isSyntheticDestination(d.id))
+    .sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
+}
+
+/** 여행지 목록에서 destId의 DAY 배치를 계산한다. 못 찾으면 (앞뒤 연결 없는) 보통 배치 */
+export function destDayShape(dests: TripDestination[], destId: string | null, trip: Trip): DayShape {
+  const sorted = sortedReal(dests);
+  const i = destId ? sorted.findIndex((d) => d.id === destId) : -1;
+  const dest = i >= 0 ? sorted[i] : null;
+  const total = destinationDayCount(dest, trip);
+  const base = i > 0 && sharesBoundaryDay(sorted[i - 1], sorted[i]) ? 1 : 0;
+  const next = i >= 0 ? sorted[i + 1] : undefined;
+  const absorbedNext = dest && next && sharesBoundaryDay(dest, next) ? next : null;
+  return { base, count: Math.max(1, total - base), lastIndex: total - 1, absorbedNext };
+}
+
 /**
  * activeDest 앞에 오는(날짜순) 다른 "진짜" 여행지들의 DAY 수를 모두 더한 값 — 이 값을
  * activeDest의 DAY 라벨에 더하면 여행 전체 기준으로 이어지는 번호가 된다.
- * 날짜가 비어 있는 여행지가 있어도(아직 계획 중) 에러 없이 그냥 1일치로 계산해 넘어간다.
+ * 여행지가 바뀌는 날은 한 번만 센다(destDayShape). 날짜가 비어 있는 여행지가 있어도(아직 계획 중)
+ * 에러 없이 그냥 1일치로 계산해 넘어간다.
  */
 export function dayNumberOffsetFor(dests: TripDestination[], activeDestId: string | null, trip: Trip): number {
   if (!activeDestId) return 0;
-  const real = dests.filter((d) => !isSyntheticDestination(d.id));
-  const sorted = [...real].sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
+  const sorted = sortedReal(dests);
   const activeIdx = sorted.findIndex((d) => d.id === activeDestId);
   if (activeIdx <= 0) return 0;
-  return sorted.slice(0, activeIdx).reduce((sum, d) => sum + destinationDayCount(d, trip), 0);
+  return sorted.slice(0, activeIdx).reduce((sum, d) => sum + destDayShape(sorted, d.id, trip).count, 0);
 }
 
 /**

@@ -23,9 +23,9 @@
 import { mealSlotOf, freeKindOf, purposeLabel } from '../route/planModel';
 import { supabase } from '../supabase';
 import { store } from '../store';
-import { setActiveDestinationId, isSyntheticDestination, placeBelongsToDestination } from '../trips/destinations';
+import { setActiveDestinationId, isSyntheticDestination, placeBelongsToDestination, destDayShape } from '../trips/destinations';
 import {
-  saveRouteDay,
+  saveRouteDayShaped,
   subscribeRoutePlan,
   unsubscribeRoutePlan,
   resetRouteStorageProbe,
@@ -433,12 +433,18 @@ async function flushSave(): Promise<void> {
   if (!storageReady || !activeDestId || !currentTripId) return;
   const tripId = currentTripId;
   const destId = activeDestId;
+  // 여행지가 바뀌는 날의 저장 규칙 — 화면이 사라져도 쓰도록 await 전에 떠 둔다
+  const shape = destDayShape(allDestinations, destId, currentTrip as NonNullable<typeof currentTrip>);
+  // idx는 저장된 day_index다 — 앞 여행지에 첫 날을 넘긴 여행지는 배열 위치와 다르므로 dayIndex로 찾는다
   const jobs = [...pendingSaveDays]
-    .map((idx) => ({ idx, stops: days[idx] ? toStoredStops(days[idx]) : null }))
+    .map((idx) => {
+      const day = days.find((d) => d.dayIndex === idx);
+      return { idx, stops: day ? toStoredStops(day) : null };
+    })
     .filter((j): j is { idx: number; stops: StoredStop[] } => j.stops !== null);
   pendingSaveDays = new Set();
   for (const job of jobs) {
-    await saveRouteDay(tripId, destId, job.idx, job.stops);
+    await saveRouteDayShaped(tripId, destId, job.idx, job.stops, shape);
   }
 }
 

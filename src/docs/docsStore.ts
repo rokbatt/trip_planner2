@@ -16,7 +16,7 @@
 
 import { supabase } from '../supabase';
 import { store } from '../store';
-import { loadDestinations, destinationDayCount } from '../trips/destinations';
+import { loadDestinations, destDayShape } from '../trips/destinations';
 import type { Database, Trip, TripDocUser, TripDocument, TripNote } from '../types/database';
 
 type DocumentUpdate = Database['public']['Tables']['trip_documents']['Update'];
@@ -142,10 +142,11 @@ export async function loadDayAndRegionOptions(trip: Trip | null): Promise<DayAnd
   const dayOptions: DayOption[] = [];
   let day = 1;
   for (const dest of sorted) {
-    const count = destinationDayCount(dest, trip);
+    // 여행지가 바뀌는 날은 앞 여행지의 마지막 날이 가져가므로(destDayShape) 다음 여행지는 그다음 날부터 센다
+    const { count, base } = destDayShape(sorted, dest.id, trip);
     const start = dest.start_date ?? trip.start_date;
     for (let i = 0; i < count; i += 1) {
-      const dateLabel = start ? shortDateLabel(start, i) : null;
+      const dateLabel = start ? shortDateLabel(start, base + i) : null;
       dayOptions.push({
         day,
         label: dateLabel ? (showDestName ? dateLabel + ' (' + dest.name + ')' : dateLabel) : 'DAY ' + day,

@@ -11,7 +11,8 @@
  * **그대로 쓰고**, 테스트가 둘이 항상 같은 번호를 내는지 붙들고 있다.
  */
 
-import { destinationDayCount, isSyntheticDestination } from '../trips/destinations';
+import { destDayShape, isSyntheticDestination } from '../trips/destinations';
+import type { DayShape } from '../trips/destinations';
 import type { Database, TripDestination } from '../types/database';
 
 type Trip = Database['public']['Tables']['trips']['Row'];
@@ -20,8 +21,12 @@ export interface DestSpan {
   dest: TripDestination;
   /** 이 여행지 앞에 이미 지나간 DAY 수 — 라벨 "DAY n"의 n에서 1을 뺀 시작점 */
   offset: number;
-  /** 이 여행지의 DAY 개수(숙박 일수 + 1) */
+  /** 이 여행지의 보이는 DAY 개수(숙박 일수 + 1 − 앞 여행지가 가져간 첫 날) */
   count: number;
+  /** 저장된 day_index 0..base-1은 앞 여행지의 마지막 날로 합쳐졌다 */
+  base: number;
+  /** 저장·합치기 규칙(routeStore의 *Shaped 함수에 그대로 넘긴다) */
+  shape: DayShape;
 }
 
 /**
@@ -41,8 +46,9 @@ export function planSpans(destinations: TripDestination[], trip: Trip): DestSpan
   const real = sortDestinations(destinations.filter((d) => !isSyntheticDestination(d.id)));
   let offset = 0;
   return real.map((dest) => {
-    const count = destinationDayCount(dest, trip);
-    const span: DestSpan = { dest, offset, count };
+    const shape = destDayShape(real, dest.id, trip);
+    const count = shape.count;
+    const span: DestSpan = { dest, offset, count, base: shape.base, shape };
     offset += count;
     return span;
   });
