@@ -297,8 +297,6 @@ let absorbedNextBasecamp: Place | null = null;
 let nextDestPlaceIds = new Set<string>();
 /** 다른 여행지의 날짜 탭을 눌러 여행지를 옮긴 직후 열 DAY 위치(화면의 0-based). 한 번 쓰고 비운다 */
 let pendingDayIndex: number | null = null;
-/** 맨 끝 DAY 추가를 누른 뒤 맨 끝 여행지로 옮겨 왔다면, 불러온 다음 하루를 붙인다. 한 번 쓰고 비운다 */
-let pendingAddDay = false;
 /** 날짜 탭 줄을 마지막으로 가운데 맞춘 DAY — 같은 DAY면 다시 맞추지 않는다 */
 let dayTabsCenteredKey = '';
 /** 이 트립의 전체 여행지 목록 — 옵션 메뉴의 "여행지 변경"에서 고를 목록으로 쓴다 */
@@ -1056,10 +1054,7 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   }));
   activeDayId = days[Math.min(Math.max(pendingDayIndex ?? 0, 0), days.length - 1)].id;
   pendingDayIndex = null;
-  if (pendingAddDay) {
-    pendingAddDay = false;
-    addDayAtEnd();
-  }
+
 
   // 저장된 동선이 있으면 그걸 복원(협업/새로고침). 없으면 전부 빈 DAY로 시작 —
   // 후보가 이제 Brainstorm 전체(숙소 근처만이 아님)라 자동으로 채우면 오히려 어수선해짐.
@@ -1616,12 +1611,6 @@ function renderDayTabs(container: HTMLElement): void {
     .filter((d) => !isSyntheticDestination(d.id))
     .sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
   const multi = tripDests.length > 1 && !!currentTrip;
-  const dateLabelOf = (startISO: string | null, n: number): string => {
-    if (!startISO) return '';
-    const d = parseISODate(startISO);
-    d.setDate(d.getDate() + n);
-    return (d.getMonth() + 1) + '.' + String(d.getDate()).padStart(2, '0') + ' (' + ['일', '월', '화', '수', '목', '금', '토'][d.getDay()] + ')';
-  };
 
   const activeTabsHtml = (): string =>
     days
@@ -1654,30 +1643,18 @@ function renderDayTabs(container: HTMLElement): void {
   if (!multi) {
     el.innerHTML = activeTabsHtml() + addHtml;
   } else {
-    let offset = 0;
-    el.innerHTML = tripDests
-      .map((dest) => {
-        const shape = destDayShape(tripDests, dest.id, currentTrip!);
-        const isActive = dest.id === activeDestId;
-        const head = '<span class="rt-daytab-dest' + (isActive ? ' is-active' : '') + '">' + escapeHtml(dest.name) + '</span>';
-        let body: string;
-        if (isActive) {
-          body = activeTabsHtml();
-        } else {
-          const startISO = dest.start_date ?? currentTrip!.start_date ?? null;
-          body = Array.from({ length: shape.count }, (_, k) => [
-            k > 0 ? '<span class="rt-daytab-line" aria-hidden="true"></span>' : '',
-            '<button type="button" class="rt-daytab is-other" data-dest-id="' + dest.id + '" data-local="' + k + '"' +
-              ' title="' + escapeHtml(dest.name) + ' · DAY ' + (offset + k + 1) + '">',
-            '  <span class="rt-daytab-label">DAY ' + (offset + k + 1) + '</span>',
-            '  <span class="rt-daytab-date">' + dateLabelOf(startISO, shape.base + k) + '</span>',
-            '</button>',
-          ].join('')).join('');
-        }
-        offset += shape.count;
-        return '<span class="rt-daytab-group">' + head + body + '</span>';
-      })
-      .join('<span class="rt-daytab-gap" aria-hidden="true"></span>') + addHtml;
+    // 지금 여행지의 DAY만 보여준다. 앞·뒤 여행지는 양 끝의 작은 버튼으로 넘어간다(DAY 번호는 여행 전체 기준으로 이어짐)
+    const at = tripDests.findIndex((d) => d.id === activeDestId);
+    const prev = at > 0 ? tripDests[at - 1] : null;
+    const next = at >= 0 && at < tripDests.length - 1 ? tripDests[at + 1] : null;
+    const cur = at >= 0 ? tripDests[at] : null;
+    el.innerHTML =
+      (prev ? '<button type="button" class="rt-daytab-destnav" data-dest-id="' + prev.id + '" data-to="last" title="' + escapeHtml(prev.name) + ' 일정으로">‹ ' + escapeHtml(prev.name) + '</button>' : '') +
+      (cur ? '<span class="rt-daytab-dest is-active">' + escapeHtml(cur.name) + '</span>' : '') +
+      activeTabsHtml() +
+      (next
+        ? '<button type="button" class="rt-daytab-destnav" data-dest-id="' + next.id + '" data-to="first" title="' + escapeHtml(next.name) + ' 일정으로">' + escapeHtml(next.name) + ' ›</button>'
+        : addHtml); // DAY 추가는 여행의 맨 끝(마지막 여행지)에서만
   }
   bindDayTabsDrag(el);
   // 보는 DAY가 바뀌었을 때만 그 탭이 보이도록 가운데로 옮긴다(장소를 담을 때마다 줄이 움직이지 않게)
@@ -1696,28 +1673,18 @@ function renderDayTabs(container: HTMLElement): void {
       refreshAll(container, { refit: true });
     });
   });
-  // 다른 여행지의 DAY — 그 여행지로 바꿔서 그 DAY를 연다(저장 대기 중인 변경은 먼저 저장)
-  el.querySelectorAll('.rt-daytab.is-other').forEach((btn) => {
+  // 앞·뒤 여행지로 — 앞 여행지는 마지막 DAY, 뒤 여행지는 첫 DAY를 연다(저장 대기 중인 변경은 먼저 저장)
+  el.querySelectorAll('.rt-daytab-destnav').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = (btn as HTMLElement).dataset.destId;
-      const local = Number((btn as HTMLElement).dataset.local ?? 0);
       if (!id || !currentTripId) return;
       flushPendingSave();
-      pendingDayIndex = local;
+      pendingDayIndex = (btn as HTMLElement).dataset.to === 'last' ? Number.MAX_SAFE_INTEGER : 0;
       setActiveDestinationId(currentTripId, id);
       void renderRouteContent(container, currentTripId);
     });
   });
   el.querySelector('#rt-day-add')?.addEventListener('click', () => {
-    // 맨 끝 여행지가 아닌 곳을 보고 있으면 맨 끝 여행지로 옮겨서 그 뒤에 하루를 붙인다
-    const lastDest = multi ? tripDests[tripDests.length - 1] : null;
-    if (lastDest && lastDest.id !== activeDestId && currentTripId) {
-      flushPendingSave();
-      pendingAddDay = true;
-      setActiveDestinationId(currentTripId, lastDest.id);
-      void renderRouteContent(container, currentTripId);
-      return;
-    }
     addDayAtEnd();
     refreshAll(container, { refit: true });
   });

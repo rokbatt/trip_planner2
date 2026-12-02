@@ -55,14 +55,14 @@
 /* ══════════════ 툴바 (DAY 탭 + 검색 + 옵션) ══════════════ */
 .rt-toolbar {
   display: flex; align-items: flex-end; justify-content: space-between;
-  gap: 16px; margin-bottom: 14px; flex-wrap: wrap;
+  gap: 16px; margin-bottom: 14px; flex-wrap: nowrap; /* DAY 탭과 오른쪽 버튼들을 한 줄에 — DAY가 넘치면 탭 줄 안에서 민다 */
 }
 
 /* DAY 탭 — 스테퍼처럼 얇은 선으로 이어진 "여정" 표현 (shortlist .sl-step-line 계승) */
 .rt-daytabs {
   position: relative; display: flex; align-items: flex-end; gap: 0;
   /* 여행 전체 DAY를 한 줄로 — 넘치면 끌거나 휠로 옆으로 민다(줄바꿈으로 화면을 밀어내지 않게) */
-  flex: 1 1 100%; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden;
   scrollbar-width: none; cursor: grab; user-select: none;
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
           mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
@@ -71,7 +71,7 @@
 .rt-daytabs::-webkit-scrollbar { display: none; }
 .rt-daytabs.is-dragging { cursor: grabbing; }
 .rt-daytabs.is-dragging .rt-daytab { pointer-events: none; }
-.rt-daytab-group, .rt-daytab, .rt-daytab-line, .rt-daytab-dest, .rt-daytab-gap, .rt-daytab-add { flex-shrink: 0; }
+.rt-daytab, .rt-daytab-line, .rt-daytab-dest, .rt-daytab-destnav, .rt-daytab-add { flex-shrink: 0; }
 .rt-daytab {
   position: relative;
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
@@ -106,15 +106,19 @@
 .rt-daytab-add:hover { border-color: var(--rt-blue); background: var(--rt-ice); }
 .rt-daytab-add svg { width: 12px; height: 12px; }
 /* 여러 여행지를 한 줄로 이을 때: 여행지 이름 + 그 여행지의 DAY들 */
-.rt-daytab-group { display: flex; align-items: flex-end; gap: 0; }
 .rt-daytab-dest {
   align-self: flex-end; margin: 0 8px 11px 0; padding: 2px 8px; border-radius: 999px;
   background: var(--rt-mist); color: var(--rt-ink-3); font-size: 10.5px; font-weight: 700; white-space: nowrap;
 }
 .rt-daytab-dest.is-active { background: var(--rt-ice); color: var(--rt-blue); }
-.rt-daytab-gap { width: 1px; height: 28px; margin: 0 14px 6px; background: var(--rt-line-strong); flex-shrink: 0; }
-.rt-daytab.is-other { opacity: 0.72; }
-.rt-daytab.is-other:hover { opacity: 1; }
+.rt-daytab-destnav {
+  align-self: flex-end; margin: 0 10px 8px 0; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--rt-line); background: #fff; color: var(--rt-ink-3);
+  font-size: 11px; font-weight: 700; line-height: 1; font-family: inherit; white-space: nowrap; cursor: pointer;
+  transition: color var(--rt-ease), border-color var(--rt-ease), background var(--rt-ease);
+}
+.rt-daytab-destnav:last-child { margin: 0 0 8px 12px; }
+.rt-daytab-destnav:hover { color: var(--rt-blue); border-color: var(--rt-sky); background: var(--rt-ice); }
 
 .rt-toolbar-right { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .rt-to-timeline-top {
@@ -1266,6 +1270,8 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
   .rt-float-search { width: 216px; }
 }
 @media (max-width: 1080px) {
+  .rt-toolbar { flex-wrap: wrap; }
+  .rt-daytabs { flex-basis: 100%; }
   .rt-main { flex-direction: column; }
   .rt-panel-col { width: 100% !important; margin-left: 0 !important; opacity: 1 !important; }
   .rt-panel-inner { position: static; width: 100%; height: auto; transform: none !important; }
