@@ -59,7 +59,19 @@
 }
 
 /* DAY 탭 — 스테퍼처럼 얇은 선으로 이어진 "여정" 표현 (shortlist .sl-step-line 계승) */
-.rt-daytabs { display: flex; align-items: flex-end; gap: 0; flex-wrap: wrap; min-width: 0; }
+.rt-daytabs {
+  position: relative; display: flex; align-items: flex-end; gap: 0;
+  /* 여행 전체 DAY를 한 줄로 — 넘치면 끌거나 휠로 옆으로 민다(줄바꿈으로 화면을 밀어내지 않게) */
+  flex: 1 1 100%; flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; cursor: grab; user-select: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
+  padding: 0 18px 0 6px;
+}
+.rt-daytabs::-webkit-scrollbar { display: none; }
+.rt-daytabs.is-dragging { cursor: grabbing; }
+.rt-daytabs.is-dragging .rt-daytab { pointer-events: none; }
+.rt-daytab-group, .rt-daytab, .rt-daytab-line, .rt-daytab-dest, .rt-daytab-gap, .rt-daytab-add { flex-shrink: 0; }
 .rt-daytab {
   position: relative;
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;

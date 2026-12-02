@@ -297,6 +297,10 @@ let absorbedNextBasecamp: Place | null = null;
 let nextDestPlaceIds = new Set<string>();
 /** 다른 여행지의 날짜 탭을 눌러 여행지를 옮긴 직후 열 DAY 위치(화면의 0-based). 한 번 쓰고 비운다 */
 let pendingDayIndex: number | null = null;
+/** 맨 끝 DAY 추가를 누른 뒤 맨 끝 여행지로 옮겨 왔다면, 불러온 다음 하루를 붙인다. 한 번 쓰고 비운다 */
+let pendingAddDay = false;
+/** 날짜 탭 줄을 마지막으로 가운데 맞춘 DAY — 같은 DAY면 다시 맞추지 않는다 */
+let dayTabsCenteredKey = '';
 /** 이 트립의 전체 여행지 목록 — 옵션 메뉴의 "여행지 변경"에서 고를 목록으로 쓴다 */
 let allDestinations: TripDestination[] = [];
 
@@ -367,6 +371,7 @@ export function teardownRoute(): void {
   dayNumberOffset = 0;
   dayShape = { base: 0, count: 0, lastIndex: 0, absorbedNext: null };
   absorbedNextBasecamp = null;
+  dayTabsCenteredKey = '';
   allDestinations = [];
   aiPlanBusy = false;
   aiPlanProgressLabel = null;
@@ -1051,6 +1056,10 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   }));
   activeDayId = days[Math.min(Math.max(pendingDayIndex ?? 0, 0), days.length - 1)].id;
   pendingDayIndex = null;
+  if (pendingAddDay) {
+    pendingAddDay = false;
+    addDayAtEnd();
+  }
 
   // 저장된 동선이 있으면 그걸 복원(협업/새로고침). 없으면 전부 빈 DAY로 시작 —
   // 후보가 이제 Brainstorm 전체(숙소 근처만이 아님)라 자동으로 채우면 오히려 어수선해짐.
@@ -1638,11 +1647,12 @@ function renderDayTabs(container: HTMLElement): void {
           '</button>',
         ].join('');
       })
-      .join('') +
-    '<button type="button" class="rt-daytab-add" id="rt-day-add">' + IC_PLUS + ' DAY 추가</button>';
+      .join('');
+  // DAY 추가는 항상 맨 끝 — 여행의 마지막 날 뒤에 하루를 붙인다
+  const addHtml = '<button type="button" class="rt-daytab-add" id="rt-day-add">' + IC_PLUS + ' DAY 추가</button>';
 
   if (!multi) {
-    el.innerHTML = activeTabsHtml();
+    el.innerHTML = activeTabsHtml() + addHtml;
   } else {
     let offset = 0;
     el.innerHTML = tripDests
@@ -1667,7 +1677,15 @@ function renderDayTabs(container: HTMLElement): void {
         offset += shape.count;
         return '<span class="rt-daytab-group">' + head + body + '</span>';
       })
-      .join('<span class="rt-daytab-gap" aria-hidden="true"></span>');
+      .join('<span class="rt-daytab-gap" aria-hidden="true"></span>') + addHtml;
+  }
+  bindDayTabsDrag(el);
+  // 보는 DAY가 바뀌었을 때만 그 탭이 보이도록 가운데로 옮긴다(장소를 담을 때마다 줄이 움직이지 않게)
+  const centerKey = (activeDestId ?? '') + ':' + activeDayId;
+  if (centerKey !== dayTabsCenteredKey) {
+    dayTabsCenteredKey = centerKey;
+    const act = el.querySelector('.rt-daytab.active') as HTMLElement | null;
+    if (act) el.scrollLeft = Math.max(0, act.offsetLeft - (el.clientWidth - act.offsetWidth) / 2);
   }
 
   el.querySelectorAll('.rt-daytab[data-day]').forEach((btn) => {
@@ -1691,12 +1709,64 @@ function renderDayTabs(container: HTMLElement): void {
     });
   });
   el.querySelector('#rt-day-add')?.addEventListener('click', () => {
-    const n = days.length + 1;
-    days.push({ id: 'day-' + n, label: 'DAY ' + (dayNumberOffset + n), stopIds: [] });
-    activeDayId = 'day-' + n;
-    searchResultPlaces = [];
+    // 맨 끝 여행지가 아닌 곳을 보고 있으면 맨 끝 여행지로 옮겨서 그 뒤에 하루를 붙인다
+    const lastDest = multi ? tripDests[tripDests.length - 1] : null;
+    if (lastDest && lastDest.id !== activeDestId && currentTripId) {
+      flushPendingSave();
+      pendingAddDay = true;
+      setActiveDestinationId(currentTripId, lastDest.id);
+      void renderRouteContent(container, currentTripId);
+      return;
+    }
+    addDayAtEnd();
     refreshAll(container, { refit: true });
   });
+}
+
+function addDayAtEnd(): void {
+  const n = days.length + 1;
+  days.push({ id: 'day-' + n, label: 'DAY ' + (dayNumberOffset + n), stopIds: [] });
+  activeDayId = 'day-' + n;
+  searchResultPlaces = [];
+}
+
+/** 날짜 탭 줄 — 넘치면 한 줄 그대로 두고 마우스로 끌거나(드래그) 휠로 옆으로 민다. 끈 직후의 클릭은 무시한다 */
+function bindDayTabsDrag(el: HTMLElement): void {
+  if (el.dataset.dragBound) return;
+  el.dataset.dragBound = '1';
+  let startX = 0;
+  let startLeft = 0;
+  let down = false;
+  let moved = false;
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    down = true;
+    moved = false;
+    startX = e.clientX;
+    startLeft = el.scrollLeft;
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - startX;
+    if (!moved && Math.abs(dx) < 5) return;
+    if (!moved) { moved = true; el.classList.add('is-dragging'); el.setPointerCapture(e.pointerId); }
+    el.scrollLeft = startLeft - dx;
+  });
+  const end = () => {
+    down = false;
+    el.classList.remove('is-dragging');
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('click', (e) => {
+    if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; }
+  }, true);
+  // 세로 휠도 옆으로 — 줄이 넘칠 때만
+  el.addEventListener('wheel', (e) => {
+    if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaY;
+  }, { passive: false });
 }
 
 /* ── 좌측 플로팅 검색 패널(내 Brainstorm 목록 필터 — 그대로 유지) ── */
