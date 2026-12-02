@@ -3280,7 +3280,8 @@ function renderRightPanel(container: HTMLElement): void {
     // 이동시간·교통비 요약 ~ 세부 계획 버튼까지 한 박스 — 맨 위 가운데 손잡이로 접으면 일정 목록이 더 길게 보인다
     '<div class="rt-panel-foot' + (panelFootCollapsed ? ' is-collapsed' : '') + '" id="rt-panel-foot">',
     '  <button type="button" class="rt-panel-foot-toggle" id="rt-panel-foot-toggle" aria-expanded="' + !panelFootCollapsed + '"' +
-      ' title="' + (panelFootCollapsed ? '요약·버튼 펼치기' : '요약·버튼 접기') + '" aria-label="요약·버튼 접기/펼치기">' + IC_CHEVRON + '</button>',
+      ' title="' + (panelFootCollapsed ? '요약·버튼 펼치기' : '요약·버튼 접기') + '" aria-label="요약·버튼 접기/펼치기">' +
+      '<span class="rt-panel-foot-label">' + (panelFootCollapsed ? '펼치기' : '접기') + '</span>' + IC_CHEVRON + '</button>',
     '  <div class="rt-panel-foot-body">',
     '<div class="rt-panel-summary">',
     '  <div class="rt-panel-summary-item"><div class="rt-panel-summary-label">총 이동시간</div><div class="rt-panel-summary-value">' + fmtMin(s.totalMin) + '</div></div>',
@@ -3359,6 +3360,8 @@ function bindRightPanelEvents(container: HTMLElement, el: HTMLElement): void {
     el.querySelector('#rt-panel-foot')?.classList.toggle('is-collapsed', panelFootCollapsed);
     btn.setAttribute('aria-expanded', String(!panelFootCollapsed));
     btn.title = panelFootCollapsed ? '요약·버튼 펼치기' : '요약·버튼 접기';
+    const lab = btn.querySelector('.rt-panel-foot-label');
+    if (lab) lab.textContent = panelFootCollapsed ? '펼치기' : '접기';
   });
   el.querySelector('#rt-panel-add-return')?.addEventListener('click', () => addReturnToLodging(container));
   el.querySelector('#rt-ai-plan')?.addEventListener('click', () => openAiPlanNotesModal(container));
