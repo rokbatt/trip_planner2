@@ -5,6 +5,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { saveTripLinkFromChatMessage, hostnameOf } from '../trips/addLink';
 import './chat.css';
 import { escapeHtml, safeHttpUrl } from '../utils/html';
+import { readUserMeta, refreshUserMeta, writeUserMeta } from '../account/userPrefs';
 
 /* ── 모듈 내부 상태 (워크스페이스 페이지 하나당 하나의 채팅 세션) ── */
 let currentTripId: string | null = null;
@@ -77,12 +78,38 @@ function readStorageKey(tripId: string): string {
   return 'mongsil_chat_read_' + tripId;
 }
 
+/** 계정에 저장하는 "어디까지 읽었나" — 기기를 바꿔도 이미 읽은 채팅이 안 읽음으로 뜨지 않게 */
+const READ_META_KEY = 'mongsil_chat_read';
+/** 계정 기록에 남기는 여행 수 상한(오래된 것부터 버린다) */
+const READ_META_MAX = 50;
+
+function ms(iso: string | null | undefined): number {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? t : 0;
+}
+
+/** 이 기기 기록과 계정 기록 중 더 나중 시각 */
 export function getLastReadAt(tripId: string): string {
-  return localStorage.getItem(readStorageKey(tripId)) || new Date(0).toISOString();
+  let local: string | null = null;
+  try { local = localStorage.getItem(readStorageKey(tripId)); } catch { /* 저장소 차단 환경 */ }
+  const remote = readUserMeta<Record<string, string>>(READ_META_KEY)?.[tripId] ?? null;
+  const t = Math.max(ms(local), ms(remote));
+  return new Date(t).toISOString();
 }
 
 export function markAsRead(tripId: string): void {
-  localStorage.setItem(readStorageKey(tripId), new Date().toISOString());
+  // 기기 시계가 서버보다 늦어도 방금 본 메시지가 다시 안 읽음이 되지 않게, 마지막 메시지 시각 이상으로 남긴다
+  const lastMsg = tripId === currentTripId && messages.length ? ms(messages[messages.length - 1].created_at) : 0;
+  const t = Math.max(Date.now(), lastMsg, ms(getLastReadAt(tripId)));
+  const iso = new Date(t).toISOString();
+  try { localStorage.setItem(readStorageKey(tripId), iso); } catch { /* 저장소 차단 환경 */ }
+
+  const prev = readUserMeta<Record<string, string>>(READ_META_KEY) ?? {};
+  if (prev[tripId] === iso) return;
+  const entries = Object.entries({ ...prev, [tripId]: iso })
+    .sort((a, b) => ms(b[1]) - ms(a[1]))
+    .slice(0, READ_META_MAX);
+  writeUserMeta(READ_META_KEY, Object.fromEntries(entries));
 }
 
 /** 트립 채팅 초기화: 히스토리 로드 + 실시간 구독 (트립 전환 시에만 재구독) */
@@ -103,6 +130,8 @@ export async function initChat(tripId: string): Promise<void> {
     console.error('Chat history load error:', error.message);
   }
   messages = data ?? [];
+  // 다른 기기에서 읽은 기록을 받아 둔다(배지 계산 전에)
+  await refreshUserMeta();
 
   channel = supabase
     .channel('chat:' + tripId)
@@ -167,8 +196,8 @@ export function getMessages(): ChatMessage[] {
 }
 
 export function countUnreadSince(tripId: string, userId: string | undefined): number {
-  const lastRead = getLastReadAt(tripId);
-  return messages.filter((m) => m.created_at > lastRead && m.user_id !== userId).length;
+  const lastRead = ms(getLastReadAt(tripId));
+  return messages.filter((m) => ms(m.created_at) > lastRead && m.user_id !== userId).length;
 }
 
 /** 배지 갱신용 리스너 — 워크스페이스당 하나만 유지 (덮어쓰기) */

@@ -102,3 +102,12 @@ export function markTourSeen(store: KeyValueStore | null, userId: string | null,
   save(store, userId, state);
   return state;
 }
+
+/** 두 기록(이 기기·계정)을 합친다 — 항목마다 더 높은 버전을 남긴다 */
+export function mergeStates(a: OnboardingState, b: OnboardingState): OnboardingState {
+  const pick = (x: SeenRecord | null | undefined, y: SeenRecord | null | undefined): SeenRecord | null =>
+    !x ? y ?? null : !y ? x : y.version > x.version ? y : x;
+  const tours: Record<string, SeenRecord> = { ...a.tours };
+  for (const [k, r] of Object.entries(b.tours)) tours[k] = pick(tours[k], r)!;
+  return { welcome: pick(a.welcome, b.welcome), tours };
+}

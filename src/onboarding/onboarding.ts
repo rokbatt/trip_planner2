@@ -20,7 +20,8 @@
 
 import { store } from '../store';
 import { navigate } from '../router';
-import { loadState, markTourSeen, markWelcomeSeen, needsTour, needsWelcome, type KeyValueStore } from './onboardingStore';
+import { loadState, markTourSeen, markWelcomeSeen, mergeStates, needsTour, needsWelcome, parseState, storageKey, type KeyValueStore, type OnboardingState } from './onboardingStore';
+import { readUserMeta, refreshUserMeta, writeUserMeta } from '../account/userPrefs';
 import { recordIdFor, stepsFor, tourById, tourForGate, type TourDef } from './tourContent';
 import { isTourRunning, runTour, stopActiveTour, tourHasTargets, waitFor } from './tour';
 import { isWelcomeOpen, showWelcome } from './welcome';
@@ -42,9 +43,28 @@ function isPhone(): boolean {
   return window.matchMedia(PHONE_QUERY).matches;
 }
 
-/** 이 가이드를 이 기기에서 이미 봤는가 */
+/** 계정에 저장하는 키 — 기기를 바꿔도 이미 본 안내가 다시 뜨지 않게(account/userPrefs.ts) */
+const META_KEY = 'mongsil_onboarding';
+
+/** 이 기기 기록 + 계정 기록을 합친 것 */
+function currentState(): OnboardingState {
+  const remote = readUserMeta<unknown>(META_KEY);
+  return mergeStates(loadState(kv(), userId()), parseState(remote ? JSON.stringify(remote) : null));
+}
+
+/** 본 것으로 기록한 뒤 — 합친 기록을 이 기기와 계정에 같이 남긴다 */
+function syncSeen(): void {
+  const merged = currentState();
+  try {
+    const id = userId();
+    if (id) kv()?.setItem(storageKey(id), JSON.stringify(merged));
+  } catch { /* 저장소 차단 환경 */ }
+  writeUserMeta(META_KEY, merged);
+}
+
+/** 이 가이드를 이미 봤는가(이 기기나 같은 계정의 다른 기기에서) */
 function tourNeeded(def: TourDef): boolean {
-  return needsTour(loadState(kv(), userId()), recordIdFor(def, isPhone()), def.version);
+  return needsTour(currentState(), recordIdFor(def, isPhone()), def.version);
 }
 
 function userId(): string | null {
@@ -82,6 +102,7 @@ async function waitForConsentClosed(mySeq: number): Promise<boolean> {
 function openWelcome(afterStart: () => void): void {
   showWelcome((result) => {
     markWelcomeSeen(kv(), userId());
+    syncSeen();
     if (result === 'start') afterStart();
   });
 }
@@ -123,6 +144,7 @@ async function runWhenReady(def: TourDef, mySeq: number, auto = false): Promise<
     onEnd: (reason) => {
       // 자동 실행이든 다시 보기든, 어떻게 닫았든 본 것으로 기록한다(폰 단계는 따로)
       markTourSeen(kv(), userId(), recordIdFor(def, phone), def.version);
+      syncSeen();
       if (chain) {
         if (reason === 'close') chain = null;
         else advanceChain();
@@ -184,7 +206,9 @@ export async function onTripsShown(): Promise<void> {
   pending = null;
   chain = null;
   if (!userId()) return;
-  if (!needsWelcome(loadState(kv(), userId()))) return;
+  await refreshUserMeta();
+  if (seq !== mySeq) return;
+  if (!needsWelcome(currentState())) return;
   if (!(await waitForConsentClosed(mySeq)) || isWelcomeOpen()) return;
   openWelcome(startFromTrips);
 }
@@ -194,6 +218,7 @@ export async function onGateRendered(tripId: string, gate: string): Promise<void
   if (!userId()) return;
   // 처음 여는 워크스페이스는 본문을 다 그린 뒤에 화면에 붙는다(main.ts) — 붙을 때까지 기다린다
   await waitFor(() => seq !== mySeq || !!document.querySelector('.ws-page #ws-body'), TARGET_WAIT_MS);
+  await refreshUserMeta();
   if (seq !== mySeq) return;
 
   // 도움말·전체 다시 보기에서 예약한 가이드
@@ -212,7 +237,7 @@ export async function onGateRendered(tripId: string, gate: string): Promise<void
   }
   if (chain) return;
 
-  const state = loadState(kv(), userId());
+  const state = currentState();
   const def = tourForGate(gate);
 
   if (needsWelcome(state)) {

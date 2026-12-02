@@ -79,3 +79,18 @@ describe('깨진 값', () => {
     expect(() => markTourSeen(broken, 'u1', 'ideas', 1)).not.toThrow();
   });
 });
+
+describe('기기 기록 + 계정 기록 합치기', async () => {
+  const { mergeStates } = await import('./onboardingStore');
+  it('한쪽에서만 봤어도 본 것으로, 버전은 높은 쪽', () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    const m = mergeStates(
+      { welcome: null, tours: { ideas: { version: 1, at } } },
+      { welcome: { version: 1, at }, tours: { ideas: { version: 2, at }, stay: { version: 1, at } } },
+    );
+    expect(needsWelcome(m)).toBe(false);
+    expect(needsTour(m, 'ideas', 2)).toBe(false);
+    expect(needsTour(m, 'stay', 1)).toBe(false);
+    expect(needsTour(m, 'route', 1)).toBe(true);
+  });
+});
