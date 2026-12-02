@@ -284,6 +284,16 @@ export function destinationDayCount(dest: TripDestination | null, trip: Trip): n
 }
 
 /**
+ * 앞 여행지의 마지막 날(이동·출국일)과 이 여행지의 첫 날이 같은 달력 날짜인가.
+ * 그렇다면 그날은 앞 여행지에서 **이동해 오는 날**이다(프라하 12/20 → 비엔나 12/20). 이 날은 숙소에서
+ * 시작하는 보통의 하루가 아니라서 ROUTE가 시작 정류지를 숙소로 고정하지 않는다.
+ * (DAY 번호는 여행지마다 이어서 센다 — 서류·진행 기록이 그 번호로 저장돼 있어 바꾸지 않는다.)
+ */
+export function sharesBoundaryDay(prev: TripDestination | null | undefined, next: TripDestination): boolean {
+  return !!prev?.end_date && !!next.start_date && prev.end_date === next.start_date;
+}
+
+/**
  * activeDest 앞에 오는(날짜순) 다른 "진짜" 여행지들의 DAY 수를 모두 더한 값 — 이 값을
  * activeDest의 DAY 라벨에 더하면 여행 전체 기준으로 이어지는 번호가 된다.
  * 날짜가 비어 있는 여행지가 있어도(아직 계획 중) 에러 없이 그냥 1일치로 계산해 넘어간다.
