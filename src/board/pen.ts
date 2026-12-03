@@ -1,8 +1,11 @@
 /**
- * IDEAS 지도 펜(PC 전용) — 지도 위에 동선을 손으로 그어 일행과 실시간으로 나눠 본다.
+ * IDEAS 지도 펜 — 지도 위에 동선을 손으로 그어 일행과 실시간으로 나눠 본다. PC·폰 모두.
  *
- *  · [펜]을 켜면 지도 끌기가 멈추고, 왼쪽 버튼을 누른 채 움직이면 선이 그려진다(휠 확대·축소는 그대로).
+ *  · PC: [펜]을 켜면 지도 끌기가 멈추고, 왼쪽 버튼을 누른 채 움직이면 선이 그려진다(휠 확대·축소는 그대로).
  *    끄거나 Esc를 누르면 다시 지도를 움직일 수 있다.
+ *  · 폰(터치): [펜]을 켜면 손가락 하나로 긋는다. 그동안 지도 제스처는 잠기고(mapPixel.setTouchDrawLock)
+ *    화면 오른쪽에 ＋/－ 확대 버튼이 뜬다. 바닥 바의 [완료]로 끄면 다시 지도를 움직일 수 있다.
+ *    긋는 중에 두 번째 손가락이 닿으면(확대하려던 손짓) 그 선은 버린다.
  *  · 색은 사람마다 자동 배정된 고유색(penModel.memberColors), 두께는 고정.
  *  · 선 끝에 시작점↔끝점 **직선거리**를 붙인다.
  *  · 저장·공유는 supabase/board_drawings.sql. 표가 없으면 그 화면에서만 보이고, 도구 줄에 한 번 알린다.
@@ -12,7 +15,7 @@
 import { supabase } from '../supabase';
 import { store } from '../store';
 import { escapeHtml } from '../utils/html';
-import { createProjector, isOverlayUi } from './mapPixel';
+import { createLiveStroke, createProjector, isFinePointer, isOverlayUi, setTouchDrawLock, type LiveStroke } from './mapPixel';
 import {
   PEN_WIDTH, formatDistance, isValidPath, memberColors, simplifyPath, straightDistance, type LatLng,
 } from './penModel';
@@ -79,9 +82,11 @@ export function mountPen(opts: {
   const drawn = new Map<string, Drawn>();
   let channel: any = null;
 
-  // 그리는 중 상태
-  let stroke: LatLng[] | null = null;
-  let liveLine: any = null;
+  // 그리는 중 상태(손가락·마우스 하나만 따라간다)
+  let stroke: LiveStroke | null = null;
+  let strokePointer: number | null = null;
+  /** 터치 기기 — 바닥 바·완료 버튼·지도 제스처 잠금을 쓴다 */
+  const touch = !isFinePointer();
 
   const myColor = () => (myId && colors.get(myId)) || '#F97316';
 
@@ -127,7 +132,7 @@ export function mountPen(opts: {
    * 범례 줄(아래): [펜 ●] 하나만 — 줄이 넘치거나 오른쪽 아래 채팅 버튼에 가리지 않게.
    * 지도 왼쪽 위 떠 있는 작은 바: 펜을 켰을 때 되돌리기·내 선 지우기, 선이 있으면 사람별 보기/숨기기. */
   const floatEl = document.createElement('div');
-  floatEl.className = 'bd-pen-float';
+  floatEl.className = 'bd-pen-float' + (touch ? ' is-touch' : '');
   map.getDiv()?.appendChild(floatEl);
 
   function renderTools(): void {
@@ -141,9 +146,11 @@ export function mountPen(opts: {
 
     floatEl.innerHTML =
       (active
-        ? '<span class="bd-pen-float-hint">누른 채 그어요 · Esc로 끄기</span>' +
+        ? '<span class="bd-pen-float-hint">' + (touch ? '손가락으로 그어요 · 확대는 ＋/－' : '누른 채 그어요 · Esc로 끄기') + '</span>' +
           '<button type="button" class="bd-tool-btn sub" data-tool="undo"' + (mine ? '' : ' disabled') + ' title="내 마지막 선 지우기">' + ICON_UNDO + '<span>되돌리기</span></button>' +
-          '<button type="button" class="bd-tool-btn sub" data-tool="clear"' + (mine ? '' : ' disabled') + ' title="내 선 모두 지우기">' + ICON_TRASH + '<span>내 선 지우기</span></button>'
+          '<button type="button" class="bd-tool-btn sub" data-tool="clear"' + (mine ? '' : ' disabled') + ' title="내 선 모두 지우기">' + ICON_TRASH + '<span>내 선 지우기</span></button>' +
+          // 폰엔 Esc가 없다 — 펜을 끄고 지도를 다시 움직이는 버튼
+          (touch ? '<button type="button" class="bd-tool-btn bd-pen-done" data-tool="done">완료</button>' : '')
         : '') +
       authors.map((m) =>
         '<button type="button" class="bd-tool-person' + (hidden.has(m.user_id) ? ' off' : '') + '" data-person="' + escapeHtml(m.user_id) + '" aria-pressed="' + !hidden.has(m.user_id) + '" title="' + escapeHtml(m.name) + '의 선 보기/숨기기">' +
@@ -154,6 +161,7 @@ export function mountPen(opts: {
     toolsEl.querySelector('[data-tool="pen"]')?.addEventListener('click', () => setActive(!active));
     floatEl.querySelector('[data-tool="undo"]')?.addEventListener('click', () => void undo());
     floatEl.querySelector('[data-tool="clear"]')?.addEventListener('click', () => void clearMine());
+    floatEl.querySelector('[data-tool="done"]')?.addEventListener('click', () => setActive(false));
     floatEl.querySelectorAll<HTMLElement>('[data-person]').forEach((el) => {
       el.addEventListener('click', () => {
         const id = el.dataset.person!;
@@ -175,6 +183,7 @@ export function mountPen(opts: {
     if (!myId) return;
     active = on;
     mapDiv.classList.toggle('bd-pen-on', on);
+    if (touch) setTouchDrawLock(map, 'pen', on);
     if (!on) cancelStroke();
     renderTools();
   }
@@ -187,9 +196,9 @@ export function mountPen(opts: {
   /* ── 긋기 — 브라우저 포인터 이벤트(캡처 단계) ──
    * 핀 위에서 시작해도 핀이 눌리지 않고 선이 시작된다. 휠은 손대지 않으니 그리는 중에도 확대·축소가 된다. */
   function cancelStroke(): void {
+    stroke?.cancel();
     stroke = null;
-    liveLine?.setMap(null);
-    liveLine = null;
+    strokePointer = null;
   }
 
   const swallow = (e: Event) => {
@@ -199,25 +208,31 @@ export function mountPen(opts: {
   };
   const onDown = (e: PointerEvent | MouseEvent) => {
     if (!active || (e as MouseEvent).button !== 0 || isOverlayUi(e.target)) return;
+    // 터치 뒤 브라우저가 흉내 내 보내는 mousedown은 무시한다(손가락은 pointerdown으로 이미 받았다)
+    if (touch && e.type === 'mousedown') return;
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
-    if (stroke) return; // pointerdown 뒤 따라오는 mousedown
-    const ll = projector.toLatLng(e.clientX, e.clientY);
-    if (!ll) return;
-    stroke = [[ll.lat(), ll.lng()]];
-    liveLine = new g.maps.Polyline({
-      path: [ll], strokeColor: myColor(), strokeOpacity: 0.92, strokeWeight: PEN_WIDTH, clickable: false, map, zIndex: 60,
-    });
+    if (stroke) {
+      // 긋는 중에 다른 손가락이 닿았다 — 확대하려던 손짓이니 이 선은 버린다
+      if (e.type === 'pointerdown' && (e as PointerEvent).pointerId !== strokePointer) cancelStroke();
+      return; // (PC) pointerdown 뒤 따라오는 mousedown
+    }
+    stroke = createLiveStroke(g, map, projector, { x: e.clientX, y: e.clientY }, { color: myColor(), weight: PEN_WIDTH, opacity: 0.92, zIndex: 60 });
+    strokePointer = e.type === 'pointerdown' ? (e as PointerEvent).pointerId : null;
   };
   const onMove = (e: PointerEvent) => {
     if (!active || !stroke) return;
-    const ll = projector.toLatLng(e.clientX, e.clientY);
-    if (!ll) return;
-    stroke.push([ll.lat(), ll.lng()]);
-    liveLine?.getPath().push(ll);
+    if (strokePointer != null && e.pointerId !== strokePointer) return;
+    stroke.add(e.clientX, e.clientY);
   };
   // 지도 밖(화면 밖)에서 버튼을 놓아도 끝낸다
-  const onUp = () => { if (stroke) void finishStroke(); };
+  const onUp = (e: PointerEvent | MouseEvent) => {
+    if (!stroke) return;
+    if (strokePointer != null && e.type === 'pointerup' && (e as PointerEvent).pointerId !== strokePointer) return;
+    void finishStroke();
+  };
+  // 브라우저가 터치를 가져가면(알림창·스크롤 등) 긋던 선은 버린다
+  const onCancel = () => cancelStroke();
   mapDiv.addEventListener('pointerdown', onDown, true);
   mapDiv.addEventListener('mousedown', onDown, true);
   // 펜이 켜져 있는 동안 핀 클릭·더블클릭 확대는 지도로 보내지 않는다
@@ -226,10 +241,12 @@ export function mountPen(opts: {
   document.addEventListener('pointermove', onMove, true);
   document.addEventListener('pointerup', onUp, true);
   document.addEventListener('mouseup', onUp, true);
+  document.addEventListener('pointercancel', onCancel, true);
 
   async function finishStroke(): Promise<void> {
-    const raw = stroke;
-    cancelStroke();
+    const raw = stroke?.finish() ?? null;
+    stroke = null;
+    strokePointer = null;
     if (!raw || raw.length < 2 || !myId) return;
     // 화면 1.5px 정도의 흔들림은 버린다 — 확대 수준에 맞춘 도(°) 단위 허용치
     const zoom = map.getZoom() ?? 14;
@@ -348,6 +365,7 @@ export function mountPen(opts: {
     destroy() {
       destroyed = true;
       mapDiv.classList.remove('bd-pen-on');
+      if (touch) setTouchDrawLock(map, 'pen', false);
       cancelStroke();
       document.removeEventListener('keydown', onKey);
       mapDiv.removeEventListener('pointerdown', onDown, true);
@@ -357,6 +375,7 @@ export function mountPen(opts: {
       document.removeEventListener('pointermove', onMove, true);
       document.removeEventListener('pointerup', onUp, true);
       document.removeEventListener('mouseup', onUp, true);
+      document.removeEventListener('pointercancel', onCancel, true);
       projector.destroy();
       drawn.forEach((d) => { d.line.setMap(null); d.label.setMap(null); });
       drawn.clear();

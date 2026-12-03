@@ -23,6 +23,7 @@ import { escapeHtml } from '../utils/html';
 import { cleanPickName, pickSearchQueries } from './pickName';
 import { mountPen, type PenController } from './pen';
 import { mountAreaSearch, type AreaSearchController } from './areaSearch';
+import { isFinePointer } from './mapPixel';
 import { toGooglePlaceResult, type ExplorePlace } from '../mobile/exploreApi';
 import { boardPinIcon, BOARD_PIN_HOVER_SCALE } from '../utils/routeMapStyle';
 
@@ -1164,15 +1165,24 @@ async function renderBoardMapView(mapView: HTMLElement, tripId: string): Promise
     mapEl.appendChild(note);
   }
 
-  // 도구(펜) — 지도를 다시 그릴 때마다 새로 붙인다(PC 전용: 마우스로 긋는 도구라 터치 기기에선 숨긴다)
+  // 도구(펜·영역 검색) — 지도를 다시 그릴 때마다 새로 붙인다.
+  // PC는 범례 줄 오른쪽에, 터치 기기는 **지도 위 왼쪽 위**에 띄운다 — 폰에선 범례 칩이 여러 줄로 내려가
+  // 도구 버튼이 지도 아래 화면 밖으로 밀리고, 그리는 손이 닿는 곳과도 멀다.
   boardPen?.destroy();
   boardPen = null;
   boardArea?.destroy();
   boardArea = null;
-  const penSlot = mapView.querySelector('#bd-tool-pen') as HTMLElement | null;
+  const fine = isFinePointer();
+  let penSlot = mapView.querySelector('#bd-tool-pen') as HTMLElement | null;
   const areaSlot = mapView.querySelector('#bd-tool-area') as HTMLElement | null;
-  const canPen = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  if (penSlot && canPen) {
+  if (!fine) {
+    const float = document.createElement('div');
+    float.className = 'bd-map-tools bd-map-tools-float';
+    float.innerHTML = '<span class="bd-tool-slot" id="bd-tool-pen-touch"></span>';
+    mapEl.appendChild(float);
+    penSlot = float.querySelector('#bd-tool-pen-touch');
+  }
+  if (penSlot) {
     boardPen = mountPen({
       g,
       map,
@@ -1181,7 +1191,8 @@ async function renderBoardMapView(mapView: HTMLElement, tripId: string): Promise
       destinationId: boardActiveDest && !isSyntheticDestination(boardActiveDest.id) ? boardActiveDest.id : null,
     });
   }
-  if (areaSlot && canPen) {
+  // 영역 검색은 아직 PC만(터치 배치는 다음 단계)
+  if (areaSlot && fine) {
     boardArea = mountAreaSearch({
       g,
       map,

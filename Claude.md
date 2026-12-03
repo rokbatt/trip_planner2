@@ -144,7 +144,11 @@
 
 ### IDEAS 도구 (지도 보기 · 펜 · 영역 검색 · 그룹)
 - 지도 보기는 우측 게이트 4칸만 지도로 바꾼다(체크인 패널·점선 구분선 유지). 그룹은 맨 위 카드 한 장이 겹침 두께로 보이고, 클릭하면 펼쳐지며 아래에 접기 버튼.
-- 펜·영역 검색은 지도 이벤트가 아니라 **브라우저 포인터 이벤트(캡처 단계)** + `mapPixel.ts` 좌표 변환을 쓴다(`draggable:false`는 휠 확대와 핀 클릭을 막는다). 펜은 `board_drawings`(실시간, 멤버별 고유 색, 거리는 직선거리)이고 PC 전용. 영역 검색은 IDEAS 지도와 ROUTE 상단에 있고 **무료 하루 3번 · PRO 20번**(`board/areaSearch.ts`의 `AREA_FREE_DAILY_LIMIT`), 횟수는 이 기기 기준이라 잠금은 UI 수준이다(브라우저가 Google을 직접 부름 — 서버 강제는 미룸). PRO가 무료 몫(3번)을 넘겨 쓰면 `api_usage` kind `pro`로 기록한다(환불 기준).
+- 펜·영역 검색은 지도 이벤트가 아니라 **브라우저 포인터 이벤트(캡처 단계)** + `mapPixel.ts` 좌표 변환을 쓴다(`draggable:false`는 휠 확대와 핀 클릭을 막는다). 펜은 `board_drawings`(실시간, 멤버별 고유 색, 거리는 직선거리)이고 PC·폰 모두.
+  **터치 기기**(`mapPixel.isFinePointer()`가 false)는 손가락 끌기를 구글 지도가 자체 터치 처리로 먼저 가져가서 포인터 이벤트를 막아도 지도가 같이 움직인다 →
+  그리는 도구가 켜진 동안만 `setTouchDrawLock`으로 지도 제스처를 끄고(`gestureHandling:'none'`, 지도 칸 `touch-action:none`) 오른쪽에 ＋/－ 확대 버튼을 띄운다.
+  잠금은 이유별로 센다(펜·영역이 겹쳐도 마지막이 풀릴 때만 되돌림). 긋는 선은 `createLiveStroke` — 화면 2.5px보다 가까운 점은 버리고 한 프레임에 한 번만 지도에 반영한다(폰 끊김·저장 점 수 줄이기).
+  폰 펜: 도구 버튼은 지도 왼쪽 위(`.bd-map-tools-float`), 켜면 바닥 바(되돌리기·내 선 지우기·완료·이름 칩), 긋는 중 두 번째 손가락이 닿으면 그 선은 버린다. 영역 검색은 IDEAS 지도와 ROUTE 상단에 있고 **무료 하루 3번 · PRO 20번**(`board/areaSearch.ts`의 `AREA_FREE_DAILY_LIMIT`), 횟수는 이 기기 기준이라 잠금은 UI 수준이다(브라우저가 Google을 직접 부름 — 서버 강제는 미룸). PRO가 무료 몫(3번)을 넘겨 쓰면 `api_usage` kind `pro`로 기록한다(환불 기준).
 - 정보창은 hover로 뜨되 지도 위치를 움직이지 않는다(`disableAutoPan`).
 
 ### 모바일 웹 최적화 (폭 768px 이하)
