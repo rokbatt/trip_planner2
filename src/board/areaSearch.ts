@@ -1,8 +1,13 @@
 /**
- * IDEAS 지도 영역 검색(PC 전용).
+ * 지도 영역 검색 — IDEAS 지도와 ROUTE 지도 보기. PC·폰 모두.
  *
- *  · 지도에서 왼쪽 버튼을 **0.4초 꾹 누른 뒤** 끌면 영역을 그린다(바로 끌면 평소처럼 지도 이동).
+ *  · PC: 지도에서 왼쪽 버튼을 **0.4초 꾹 누른 뒤** 끌면 영역을 그린다(바로 끌면 평소처럼 지도 이동).
  *    도구 줄의 [영역 검색]을 누르면 다음 한 번은 꾹 누르지 않고 바로 그린다.
+ *  · 폰(터치): 꾹 누르기는 지도 끌기와 겹쳐 쓰지 않는다. [영역 검색]을 누르면 지도 제스처가 잠기고
+ *    (mapPixel.setTouchDrawLock) 손가락 하나로 둘러 그린다. 바닥에 "손가락으로 둘러요 · 취소" 바가 뜬다.
+ *    그리는 중 두 번째 손가락이 닿으면 그 그림은 버린다.
+ *  · 좁은 화면(폰 폭)이거나 결과를 둘 칸이 없으면 **바닥 시트 배치** — 선택 창·결과 목록·상세가 모두 지도 위
+ *    아래쪽 시트로 뜬다(결과 목록은 손잡이로 펼치기/접기).
  *  · 다 그리면 지도 위에 [맛집][카페][관광지][쇼핑][술집] + 직접 입력 → 찾기.
  *  · 결과는 **왼쪽 체크인 칸**에 목록으로(지도를 좁히지 않으려고), 지도에는 번호 작은 핀.
  *    정렬 3가지, [+]로 체크인에 담기. 목록 ↔ 핀 마우스 올리면 서로 강조.
@@ -19,13 +24,15 @@ import {
 } from './areaModel';
 import type { LatLng } from './penModel';
 import { todayIso } from '../trips/tripListModel';
-import { createProjector, isOverlayUi } from './mapPixel';
+import { createLiveStroke, createProjector, isFinePointer, isOverlayUi, setTouchDrawLock, type LiveStroke } from './mapPixel';
 import { fetchMyPlan, reportProUse } from '../assistant/assistantClient';
 import { goPro } from '../pay/proEntry';
 import './areaSearch.css';
 
 export interface AreaSearchController {
   destroy(): void;
+  /** [영역 검색]을 눌러 그리기를 기다리는 중이면 끈다 — 펜을 켤 때 부른다 */
+  disarm(): void;
 }
 
 type AddResult = 'added' | 'dup' | 'fail';
@@ -75,15 +82,21 @@ export function mountAreaSearch(opts: {
   isPenActive: () => boolean;
   /** [+] 담기 */
   onAdd: (p: ExplorePlace) => Promise<AddResult>;
+  /** [영역 검색]을 켤 때 — 펜을 끄게 한다(둘이 같은 손가락을 두고 다투지 않게) */
+  onArm?: () => void;
 }): AreaSearchController {
-  const { g, map, toolsEl, panelHost, isPenActive, onAdd } = opts;
+  const { g, map, toolsEl, panelHost, isPenActive, onAdd, onArm } = opts;
   const userId: string = store.get('user')?.id ?? 'anon';
   const mapDiv: HTMLElement = map.getDiv();
+  /** 터치 기기 — 꾹 누르기 대신 버튼으로 켜고, 그리는 동안 지도 제스처를 잠근다 */
+  const touch = !isFinePointer();
+  /** 바닥 시트 배치 — 폰 폭이거나 결과를 둘 칸이 없을 때 */
+  const sheet = !panelHost || (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 768px)').matches);
 
   let destroyed = false;
   let armed = false; // [영역 검색]을 눌러 다음 한 번 바로 그리기
-  let drawing: LatLng[] | null = null;
-  let liveLine: any = null;
+  let stroke: LiveStroke | null = null;
+  let strokePointer: number | null = null;
   let area: LatLng[] | null = null;
   let areaShape: any = null;
   let pressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -114,14 +127,32 @@ export function mountAreaSearch(opts: {
   const limit = () => areaDailyLimit(isPro);
 
   const popEl = document.createElement('div');
-  popEl.className = 'bd-area-pop';
+  popEl.className = 'bd-area-pop' + (sheet ? ' is-sheet' : '');
   popEl.hidden = true;
   mapDiv.appendChild(popEl);
 
   const panelEl = document.createElement('section');
-  panelEl.className = 'bd-area-panel';
+  panelEl.className = 'bd-area-panel' + (sheet ? ' is-sheet' : '');
   panelEl.hidden = true;
-  panelHost?.appendChild(panelEl);
+  // 바닥 시트면 지도 위에, 아니면 받은 칸(PC 체크인 칸·ROUTE 지도 왼쪽 카드)에
+  (sheet ? mapDiv : panelHost)?.appendChild(panelEl);
+  /** 바닥 시트 결과 목록을 펼쳤는가(손잡이) */
+  let expanded = false;
+
+  // 터치에서 [영역 검색]을 켠 동안 바닥에 뜨는 안내 — 폰엔 Esc가 없어 [취소]를 둔다
+  const armEl = document.createElement('div');
+  armEl.className = 'bd-area-armbar';
+  armEl.hidden = true;
+  armEl.innerHTML = '<span>손가락으로 찾을 영역을 둘러요</span><button type="button" class="bd-tool-btn" data-act="disarm">취소</button>';
+  armEl.querySelector('[data-act="disarm"]')?.addEventListener('click', () => { cancelDraw(); setArmed(false); });
+  if (touch) mapDiv.appendChild(armEl);
+
+  // 지도 위에 뜨는 우리 창 안의 누르기·휠·터치는 지도로 올려 보내지 않는다(창 안 스크롤이 되고, 지도가 따라 움직이지 않게)
+  for (const el of sheet ? [popEl, panelEl, armEl] : [popEl, armEl]) {
+    for (const type of ['wheel', 'pointerdown', 'mousedown', 'touchstart', 'dblclick', 'contextmenu']) {
+      el.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+    }
+  }
 
   /* ── 도구 버튼 ── */
   function renderTool(): void {
@@ -139,9 +170,16 @@ export function mountAreaSearch(opts: {
       if (!isPro && planKnown) goPro('area');
       return;
     }
+    if (on === armed) { renderTool(); return; }
     armed = on;
-    // 지도 끌기는 끄지 않는다(끄면 휠 확대·축소도 막힌다) — 누르기는 아래 onDown이 먼저 받는다
+    if (on) onArm?.();
+    // PC: 지도 끌기는 끄지 않는다(끄면 휠 확대·축소도 막힌다) — 누르기는 아래 onDown이 먼저 받는다.
+    // 터치: 손가락 끌기는 지도가 먼저 가져가므로 그리는 동안 지도 제스처를 잠근다.
+    if (touch) setTouchDrawLock(map, 'area', on);
     mapDiv.classList.toggle('bd-area-armed', on);
+    armEl.hidden = !(touch && on);
+    // 새 영역을 그리러 왔으면 지난 결과 시트는 내린다(손가락이 지도에 닿을 자리를 비운다)
+    if (on && sheet && area) clearArea();
     renderTool();
   }
 
@@ -150,43 +188,55 @@ export function mountAreaSearch(opts: {
   /** 꾹 누르기로 시작한 그리기 동안만 지도 끌기를 잠깐 끈다(버튼을 누른 채라 구글이 끌기로 받아 버리므로) */
   let dragLocked = false;
 
-  function beginDraw(clientX: number, clientY: number): boolean {
-    const ll = projector.toLatLng(clientX, clientY);
-    if (!ll) return false;
+  function beginDraw(clientX: number, clientY: number, pointerId: number | null): boolean {
+    if (!projector.toLatLng(clientX, clientY)) return false;
     clearArea();
-    drawing = [[ll.lat(), ll.lng()]];
-    liveLine = new g.maps.Polyline({
-      path: [ll], strokeColor: '#0B2A5C', strokeOpacity: 0.85, strokeWeight: 2, clickable: false, map, zIndex: 70,
-    });
+    stroke = createLiveStroke(g, map, projector, { x: clientX, y: clientY }, { color: '#0B2A5C', weight: 2, opacity: 0.85, zIndex: 70 });
+    if (!stroke) return false;
+    strokePointer = pointerId;
     mapDiv.classList.add('bd-area-drawing');
     return true;
   }
 
+  /** 그리던 영역 버리기(Esc·취소·두 번째 손가락·브라우저가 터치를 가져감) */
+  function cancelDraw(): void {
+    stroke?.cancel();
+    stroke = null;
+    strokePointer = null;
+    restoreDrag();
+  }
+
   const onDown = (e: PointerEvent | MouseEvent) => {
     if ((e as MouseEvent).button !== 0 || isPenActive() || isOverlayUi(e.target)) return;
+    // 터치 뒤 브라우저가 흉내 내 보내는 mousedown은 무시한다(손가락은 pointerdown으로 이미 받았다)
+    if (touch && e.type === 'mousedown') return;
+    const pid = e.type === 'pointerdown' ? (e as PointerEvent).pointerId : null;
     if (armed) {
       // [영역 검색]을 누른 뒤 — 바로 그린다. 지도·핀으로 보내지 않는다
       e.stopPropagation();
       if (e.cancelable) e.preventDefault();
-      if (!drawing) beginDraw(e.clientX, e.clientY);
+      if (!stroke) beginDraw(e.clientX, e.clientY, pid);
+      else if (pid != null && strokePointer != null && pid !== strokePointer) cancelDraw(); // 두 번째 손가락 — 확대하려던 손짓
       return;
     }
+    // 터치 기기는 꾹 누르기로 그리지 않는다 — 손가락 끌기는 지도 이동이 먼저다
+    if (touch) return;
     // 무료 사용자는 꾹 누르기를 영역 그리기로 쓰지 않는다(지도는 평소처럼 움직이고, 안내 창도 띄우지 않는다)
-    if (drawing || pressTimer) return;
+    if (stroke || pressTimer) return;
     pressStart = { x: e.clientX, y: e.clientY };
     pressTimer = setTimeout(() => {
       pressTimer = null;
       if (!pressStart) return;
-      if (beginDraw(pressStart.x, pressStart.y)) {
+      if (beginDraw(pressStart.x, pressStart.y, null)) {
         dragLocked = true;
         map.setOptions({ draggable: false });
       }
     }, LONG_PRESS_MS);
   };
   const onMove = (e: PointerEvent | MouseEvent) => {
-    if (drawing) {
-      const ll = projector.toLatLng(e.clientX, e.clientY);
-      if (ll) { drawing.push([ll.lat(), ll.lng()]); liveLine?.getPath().push(ll); }
+    if (stroke) {
+      if (strokePointer != null && e.type === 'pointermove' && (e as PointerEvent).pointerId !== strokePointer) return;
+      stroke.add(e.clientX, e.clientY);
       return;
     }
     if (pressTimer && pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > MOVE_TOLERANCE_PX) {
@@ -194,13 +244,17 @@ export function mountAreaSearch(opts: {
       pressTimer = null;
     }
   };
-  const onUp = () => {
+  const onUp = (e: PointerEvent | MouseEvent) => {
     if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
     pressStart = null;
-    if (drawing) finishDraw();
+    if (!stroke) return;
+    if (strokePointer != null && e.type === 'pointerup' && (e as PointerEvent).pointerId !== strokePointer) return;
+    finishDraw();
   };
+  const onCancel = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } if (stroke) cancelDraw(); };
   const swallowClick = (e: Event) => {
-    if (armed || drawing) { e.stopPropagation(); }
+    // 지도 위 우리 UI(도구 버튼·안내 바의 취소 등)의 클릭은 그대로 보낸다 — 폰에선 이것들이 지도 칸 안에 있다
+    if ((armed || stroke) && !isOverlayUi(e.target)) { e.stopPropagation(); }
   };
   mapDiv.addEventListener('pointerdown', onDown, true);
   mapDiv.addEventListener('mousedown', onDown, true);
@@ -208,9 +262,10 @@ export function mountAreaSearch(opts: {
   document.addEventListener('pointermove', onMove, true);
   document.addEventListener('pointerup', onUp, true);
   document.addEventListener('mouseup', onUp, true);
+  document.addEventListener('pointercancel', onCancel, true);
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
-    if (drawing) { liveLine?.setMap(null); liveLine = null; drawing = null; restoreDrag(); }
+    if (stroke) cancelDraw();
     else if (armed) setArmed(false);
     else if (!popEl.hidden) clearArea();
   };
@@ -222,11 +277,10 @@ export function mountAreaSearch(opts: {
   }
 
   function finishDraw(): void {
-    const pts = drawing ?? [];
-    drawing = null;
-    liveLine?.setMap(null);
-    liveLine = null;
-    if (armed) { armed = false; renderTool(); }
+    const pts = stroke?.finish() ?? [];
+    stroke = null;
+    strokePointer = null;
+    if (armed) setArmed(false);
     restoreDrag();
     if (!isUsableArea(pts)) return;
     area = pts;
@@ -266,7 +320,8 @@ export function mountAreaSearch(opts: {
       const q = (popEl.querySelector('.bd-area-input') as HTMLInputElement).value.trim();
       if (q) void run(q, undefined, q);
     });
-    (popEl.querySelector('.bd-area-input') as HTMLInputElement | null)?.focus({ preventScroll: true });
+    // 폰에선 자동으로 키보드를 올리지 않는다(화면 절반을 가려 고를 칩이 안 보인다) — 직접 입력은 눌러서
+    if (!touch) (popEl.querySelector('.bd-area-input') as HTMLInputElement | null)?.focus({ preventScroll: true });
   }
 
   async function run(name: string, cat?: Exclude<ExploreCat, 'all'>, query?: string): Promise<void> {
@@ -309,7 +364,7 @@ export function mountAreaSearch(opts: {
   let openId: string | null = null;
   const details = new Map<string, ExploreDetail | 'loading' | 'error'>();
   const detailEl = document.createElement('aside');
-  detailEl.className = 'bd-area-sheet';
+  detailEl.className = 'bd-area-sheet' + (sheet ? ' is-sheet' : '');
   detailEl.hidden = true;
   mapDiv.appendChild(detailEl);
   // 패널은 지도 안에 떠 있어서, 그대로 두면 패널 위 휠·끌기를 지도가 가져가 확대·이동해 버린다 →
@@ -320,7 +375,8 @@ export function mountAreaSearch(opts: {
   // 마우스로 끌어서 내리기 — 리뷰처럼 긴 내용을 휠 없이도 볼 수 있게(링크·버튼 위에서는 평소대로 누름)
   let dragScroll: { y: number; top: number; el: HTMLElement; moved: boolean } | null = null;
   detailEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('a, button')) return;
+    // 마우스 전용 — 손가락은 브라우저 스크롤이 이미 해 준다(같이 움직이면 두 번 스크롤된다)
+    if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('a, button')) return;
     const body = detailEl.querySelector('.bd-area-sheet-body') as HTMLElement | null;
     if (!body || !body.contains(e.target as Node)) return;
     dragScroll = { y: e.clientY, top: body.scrollTop, el: body, moved: false };
@@ -380,10 +436,17 @@ export function mountAreaSearch(opts: {
     if (!openId) { closeDetail(); return; }
     renderDetail();
     void loadDetail(p);
-    // 패널이 지도 왼쪽을 가리므로, 장소가 패널 오른쪽 보이는 곳 가운데에 오게 옮긴다
     map.panTo({ lat: p.lat, lng: p.lng });
-    const w = detailEl.getBoundingClientRect().width;
-    if (w && typeof map.panBy === 'function') map.panBy(-Math.round(w / 2), 0);
+    if (typeof map.panBy !== 'function') return;
+    if (sheet) {
+      // 바닥 시트가 지도 아래쪽을 가리므로, 장소가 시트 위 보이는 곳에 오게 위로 옮긴다
+      const h = panelEl.getBoundingClientRect().height;
+      if (h) map.panBy(0, Math.round(h / 2));
+    } else {
+      // 패널이 지도 왼쪽을 가리므로, 장소가 패널 오른쪽 보이는 곳 가운데에 오게 옮긴다
+      const w = detailEl.getBoundingClientRect().width;
+      if (w) map.panBy(-Math.round(w / 2), 0);
+    }
   }
 
   function closeDetail(): void {
@@ -439,11 +502,14 @@ export function mountAreaSearch(opts: {
   }
 
   function renderPanel(): void {
-    if (!panelHost) return;
+    if (!panelHost && !sheet) return;
     const list = sorted();
-    panelHost.classList.toggle('is-area', true);
+    if (!sheet) panelHost?.classList.toggle('is-area', true);
     panelEl.hidden = false;
+    panelEl.classList.toggle('is-expanded', sheet && expanded);
     panelEl.innerHTML =
+      // 바닥 시트 손잡이 — 눌러서 목록을 펼치고 접는다
+      (sheet ? '<button type="button" class="bd-area-grip" data-act="expand" aria-label="' + (expanded ? '목록 접기' : '목록 펼치기') + '" aria-expanded="' + expanded + '"><i></i></button>' : '') +
       '<div class="bd-area-panel-head">' +
       '<div><p class="bd-area-eyebrow">AREA SEARCH</p><h3>' + escapeHtml(label) + (loading ? '' : ' <em>' + list.length + '곳</em>') + '</h3></div>' +
       '<button type="button" class="bd-area-x" data-act="close" aria-label="영역 검색 닫기">' + ICON_CLOSE + '</button></div>' +
@@ -473,6 +539,7 @@ export function mountAreaSearch(opts: {
       '</ol>';
 
     panelEl.querySelector('[data-act="close"]')?.addEventListener('click', clearArea);
+    panelEl.querySelector('[data-act="expand"]')?.addEventListener('click', () => { expanded = !expanded; renderPanel(); });
     panelEl.querySelectorAll<HTMLElement>('[data-sort]').forEach((b) => {
       b.addEventListener('click', () => { sort = b.dataset.sort as AreaSort; renderPanel(); });
     });
@@ -541,23 +608,31 @@ export function mountAreaSearch(opts: {
     closeDetail();
     panelEl.hidden = true;
     panelEl.innerHTML = '';
+    expanded = false;
     panelHost?.classList.remove('is-area');
   }
 
   renderTool();
 
   return {
+    disarm() {
+      if (stroke) cancelDraw();
+      if (armed) setArmed(false);
+    },
     destroy() {
       destroyed = true;
       clearArea();
       if (pressTimer) clearTimeout(pressTimer);
-      liveLine?.setMap(null);
+      stroke?.cancel();
+      if (touch) setTouchDrawLock(map, 'area', false);
+      armEl.remove();
       mapDiv.removeEventListener('pointerdown', onDown, true);
       mapDiv.removeEventListener('mousedown', onDown, true);
       mapDiv.removeEventListener('click', swallowClick, true);
       document.removeEventListener('pointermove', onMove, true);
       document.removeEventListener('pointerup', onUp, true);
       document.removeEventListener('mouseup', onUp, true);
+      document.removeEventListener('pointercancel', onCancel, true);
       document.removeEventListener('keydown', onKey);
       restoreDrag();
       mapDiv.classList.remove('bd-area-armed');

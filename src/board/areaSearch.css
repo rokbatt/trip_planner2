@@ -202,3 +202,74 @@
 .bd-zoom-ctl button + button { border-top: 1px solid rgba(130,150,170,0.22); }
 .bd-zoom-ctl button:active { background: #EEF5FC; }
 .bd-zoom-ctl svg { width: 20px; height: 20px; }
+
+/* ── 바닥 시트 배치(폰 폭·터치) — areaSearch.ts의 sheet ──
+   선택 창·결과 목록·상세를 지도 위 아래쪽 시트로. 버튼은 40~44px, 입력 글자는 16px(작으면 iOS가 확대한다). */
+.bd-area-armbar {
+  position: absolute; left: 10px; right: 10px; bottom: 12px; z-index: 7;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 18px;
+  background: #0B2A5C; color: #FFFFFF;
+  font-size: 13.5px; font-weight: 600;
+  box-shadow: 0 8px 28px rgba(11,42,92,0.28);
+}
+.bd-area-armbar[hidden] { display: none; }
+.bd-area-armbar span { flex: 1; min-width: 0; }
+.bd-area-armbar .bd-tool-btn { height: 40px; padding: 0 18px; font-size: 13.5px; border-color: transparent; -webkit-tap-highlight-color: transparent; }
+
+.bd-area-pop.is-sheet {
+  top: auto; bottom: 12px; left: 10px; right: 10px;
+  transform: none; width: auto; z-index: 7;
+  padding: 14px 14px 16px;
+  border-radius: 18px;
+  box-shadow: 0 8px 28px rgba(11,42,92,0.24);
+}
+.bd-area-pop.is-sheet .bd-area-pop-head b { font-size: 15px; }
+.bd-area-pop.is-sheet .bd-area-pop-head span { font-size: 12px; }
+.bd-area-pop.is-sheet .bd-area-x { width: 36px; height: 36px; }
+.bd-area-pop.is-sheet .bd-area-chips { gap: 8px; margin-bottom: 12px; }
+.bd-area-pop.is-sheet .bd-area-chip { height: 40px; padding: 0 16px; font-size: 14px; }
+.bd-area-pop.is-sheet .bd-area-input { font-size: 16px; padding: 10px 12px; }
+.bd-area-pop.is-sheet .bd-area-go { padding: 0 18px; font-size: 14px; }
+
+.bd-area-panel.is-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 7;
+  margin: 0; max-height: 50%;
+  padding: 0 14px 12px;
+  background: #FFFFFF;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -8px 28px rgba(11,42,92,0.18);
+  transition: max-height 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.bd-area-panel.is-sheet.is-expanded { max-height: 86%; }
+.bd-area-grip { display: block; flex: none; width: 100%; height: 24px; padding: 0; border: none; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.bd-area-grip i { display: block; width: 40px; height: 5px; margin: 9px auto 0; border-radius: 3px; background: rgba(130,150,170,0.45); }
+.bd-area-panel.is-sheet .bd-area-panel-head h3 { font-size: 17px; margin-top: 0; }
+.bd-area-panel.is-sheet .bd-area-eyebrow { display: none; } /* 시트 높이를 목록에 더 준다 */
+.bd-area-panel.is-sheet .bd-area-sorts { margin: 8px 0 6px; }
+.bd-area-panel.is-sheet .bd-area-x { width: 36px; height: 36px; }
+.bd-area-panel.is-sheet .bd-area-sort { padding: 9px 4px; font-size: 12.5px; }
+.bd-area-panel.is-sheet .bd-area-list { overscroll-behavior: contain; }
+.bd-area-panel.is-sheet .bd-area-item { padding: 10px; }
+.bd-area-panel.is-sheet .bd-area-info b { font-size: 14px; }
+.bd-area-panel.is-sheet .bd-area-info small { font-size: 12px; }
+.bd-area-panel.is-sheet .bd-area-add { min-width: 44px; height: 40px; font-size: 17px; border-radius: 10px; }
+.bd-area-panel.is-sheet .bd-area-add.done { font-size: 12px; }
+
+.bd-area-sheet.is-sheet {
+  left: 0; right: 0; bottom: 0; top: 8%;
+  width: auto; z-index: 9;
+  border-radius: 20px 20px 0 0;
+}
+.bd-area-sheet.is-sheet .bd-area-sheet-x { width: 40px; height: 40px; }
+.bd-area-sheet.is-sheet .bd-area-sheet-hero { height: 170px; }
+.bd-area-sheet.is-sheet .bd-area-sheet-body { cursor: auto; }
+.bd-area-sheet.is-sheet .bd-area-sheet-foot { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+.bd-area-sheet.is-sheet .bd-area-add-big { padding: 14px; font-size: 15px; }
+.bd-area-sheet.is-sheet .bd-area-links a { font-size: 13px; padding: 6px 0; }
+
+/* 시트·선택 창·안내 바가 지도 바닥에 떠 있는 동안 펜 바닥 바는 숨긴다(같은 자리) */
+*:has(> .bd-area-panel.is-sheet:not([hidden])) > .bd-pen-float,
+*:has(> .bd-area-pop.is-sheet:not([hidden])) > .bd-pen-float,
+*:has(> .bd-area-armbar:not([hidden])) > .bd-pen-float { display: none; }

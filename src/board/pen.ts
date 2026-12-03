@@ -46,6 +46,8 @@ export interface PenController {
   destroy(): void;
   /** 펜이 켜져 있는가 — 영역 검색이 꾹 누르기를 양보할 때 본다 */
   isActive(): boolean;
+  /** 펜을 끈다 — 영역 검색을 켤 때 부른다 */
+  stop(): void;
 }
 
 const ICON_PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1 10-10-3-3L5 16l-1 4z"/><path d="M13.5 6.5l3 3"/></svg>';
@@ -68,8 +70,10 @@ export function mountPen(opts: {
   toolsEl: HTMLElement;
   tripId: string;
   destinationId: string | null;
+  /** 펜을 켤 때 — 영역 검색 대기를 끄게 한다(둘이 같은 손가락을 두고 다투지 않게) */
+  onActivate?: () => void;
 }): PenController {
-  const { g, map, toolsEl, tripId, destinationId } = opts;
+  const { g, map, toolsEl, tripId, destinationId, onActivate } = opts;
   const myId: string | null = store.get('user')?.id ?? null;
 
   let active = false;
@@ -180,8 +184,9 @@ export function mountPen(opts: {
   const projector = createProjector(g, map);
 
   function setActive(on: boolean): void {
-    if (!myId) return;
+    if (!myId || on === active) return;
     active = on;
+    if (on) onActivate?.();
     mapDiv.classList.toggle('bd-pen-on', on);
     if (touch) setTouchDrawLock(map, 'pen', on);
     if (!on) cancelStroke();
@@ -362,6 +367,7 @@ export function mountPen(opts: {
 
   return {
     isActive: () => active,
+    stop: () => setActive(false),
     destroy() {
       destroyed = true;
       mapDiv.classList.remove('bd-pen-on');
