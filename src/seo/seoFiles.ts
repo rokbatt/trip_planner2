@@ -52,6 +52,17 @@ export function verificationTags(opts: { google?: string; naver?: string }): str
     .join('\n  ');
 }
 
+/**
+ * Cloudflare Web Analytics 스크립트 태그 — 쿠키 없이 방문 수·유입·국가·기기를 센다.
+ * 토큰은 대시보드(Analytics & Logs → Web Analytics)가 주는 32자 16진수. 없거나 모양이 틀리면 빈 문자열.
+ */
+export function analyticsTag(token: string | undefined): string {
+  const t = (token ?? '').trim();
+  return /^[a-f0-9]{32}$/i.test(t)
+    ? `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${t}"}'></script>`
+    : '';
+}
+
 /** 경로형 공개 페이지 — 해시 없이 `/terms` 로 직접 열리는 주소 */
 export const PATH_ROUTES = ['terms', 'privacy'] as const;
 export type PathRoute = (typeof PATH_ROUTES)[number];

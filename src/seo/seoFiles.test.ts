@@ -11,6 +11,7 @@ import {
   normalizeOrigin,
   pathRouteOf,
   verificationTags,
+  analyticsTag,
 } from './seoFiles';
 
 describe('buildSitemap', () => {
@@ -96,5 +97,17 @@ describe('pathRouteOf', () => {
     expect(pathRouteOf('/trips')).toBeNull();
     expect(pathRouteOf('/terms-of-use')).toBeNull();
     expect(pathRouteOf('/api/terms')).toBeNull();
+  });
+});
+
+describe('analyticsTag', () => {
+  const token = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  it('토큰이 있으면 비콘 스크립트를 만든다', () => {
+    expect(analyticsTag(token)).toContain(`"token": "${token}"`);
+  });
+  it('없거나 모양이 틀리면 아무것도 내보내지 않는다', () => {
+    expect(analyticsTag(undefined)).toBe('');
+    expect(analyticsTag('xyz')).toBe('');
+    expect(analyticsTag(`${token}"><script>`)).toBe('');
   });
 });
