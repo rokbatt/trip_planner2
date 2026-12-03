@@ -2174,18 +2174,7 @@
 /* ── 터치 기기: 지도 위 도구 · 펜 바닥 바 ──
    도구 버튼은 지도 왼쪽 위에 띄우고(board.ts renderBoardMapView), 펜을 켜면 바닥에 큰 바가 뜬다.
    버튼은 40~44px — 엄지로 누르기 쉽게. */
-.bd-map-tools-float {
-  position: absolute; top: 10px; left: 10px; z-index: 6;
-  padding: 0; border: none; gap: 8px;
-}
-.bd-map-tools-float .bd-tool-btn {
-  height: 40px; padding: 0 14px; gap: 6px;
-  font-size: 13px;
-  border-color: transparent;
-  box-shadow: 0 3px 12px rgba(11,42,92,0.18);
-  -webkit-tap-highlight-color: transparent;
-}
-.bd-map-tools-float .bd-tool-btn svg { width: 17px; height: 17px; }
+/* 지도 위 도구(.bd-map-tools-float)는 ROUTE도 쓰므로 areaSearch.css(공용)에 있다 */
 .bd-pen-float.is-touch {
   top: auto; bottom: 12px; left: 10px; right: 10px;
   max-width: none;

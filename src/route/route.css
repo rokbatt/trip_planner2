@@ -1443,6 +1443,11 @@ a.rt-stopinfo-leg:hover .rt-stopinfo-leg-gmaps { color: var(--rt-blue); }
   background: #FFFFFF; border: 1px solid var(--rt-line); border-radius: 14px; box-shadow: var(--rt-shadow-lg);
 }
 .rt-area-host .bd-area-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+/* 폰: 영역 검색 버튼은 지도 왼쪽 아래(왼쪽 위는 장소 검색 패널, 상단 도구 줄은 꽉 참) */
+.bd-map-tools-float.rt-map-tools-float { top: auto; bottom: 12px; left: 12px; }
+/* 폰에서 바닥 시트·안내 바가 떠 있는 동안 장소 검색 패널은 접어 둔다(손가락이 닿을 지도를 비운다) */
+.rt-map-wrap:has(.bd-area-panel.is-sheet:not([hidden])) .rt-float-search,
+.rt-map-wrap:has(.bd-area-armbar:not([hidden])) .rt-float-search { display: none; }
 /* 결과를 보는 동안 장소 검색 카드는 잠시 숨기고, 상세는 목록 오른쪽에 연다 */
 .rt-map-wrap:has(.rt-area-host.is-area) .rt-float-search { display: none; }
 .rt-map-wrap:has(.rt-area-host.is-area) .bd-area-sheet { left: 328px; }

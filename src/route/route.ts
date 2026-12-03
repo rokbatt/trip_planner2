@@ -3934,12 +3934,20 @@ async function initMap(container: HTMLElement): Promise<void> {
   addMapTypeToggle(g, mapInstance);
   addStopInfoPanel(g, mapInstance);
 
-  // 영역 검색(PC) — IDEAS와 같은 모듈이라 하루 횟수·요금제·사용 기록을 함께 쓴다. 담으면 지금 DAY에 들어간다
+  // 영역 검색 — IDEAS와 같은 모듈이라 하루 횟수·요금제·사용 기록을 함께 쓴다. 담으면 지금 DAY에 들어간다.
+  // PC는 상단 도구 줄, 폰은 **지도 왼쪽 아래**에 띄운다 — 폰 도구 줄은 이미 꽉 찼고, 지도 왼쪽 위는 장소 검색 패널 자리다.
+  // 결과·상세는 폰 폭이면 지도 위 바닥 시트(areaSearch가 정한다).
   routeArea?.destroy();
   routeArea = null;
-  const areaSlot = container.querySelector('#rt-tool-area') as HTMLElement | null;
-  const canHover = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  if (areaSlot && canHover) {
+  let areaSlot = container.querySelector('#rt-tool-area') as HTMLElement | null;
+  if (isRouteMobile()) {
+    const float = document.createElement('div');
+    float.className = 'bd-map-tools bd-map-tools-float rt-map-tools-float';
+    float.innerHTML = '<span class="bd-tool-slot" id="rt-tool-area-touch"></span>';
+    mapInstance.getDiv().appendChild(float);
+    areaSlot = float.querySelector('#rt-tool-area-touch');
+  }
+  if (areaSlot) {
     routeArea = mountAreaSearch({
       g,
       map: mapInstance,
@@ -3947,6 +3955,8 @@ async function initMap(container: HTMLElement): Promise<void> {
       panelHost: container.querySelector('#rt-area-host') as HTMLElement | null,
       isPenActive: () => adhocMode,
       onAdd: (p) => addExploreToDay(p, container),
+      // "지도에 직접 추가" 대기 중이었다면 끈다 — 둘 다 지도 누르기를 기다린다
+      onArm: () => { if (adhocMode && rtContainer) setAdhocMode(rtContainer, false); },
     });
   }
 
