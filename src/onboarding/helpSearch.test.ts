@@ -98,7 +98,9 @@ describe('도움말 그림 · PRO 표시', () => {
   });
   it('영역 검색은 무료 하루 3번 · PRO 20번임을 본문에 밝히고 ROUTE에서도 열린다', () => {
     const a = HELP_ARTICLES.find((x) => x.id === 'ideas-area')!;
-    expect(a.badge).toBe('PC');
+    // 폰에서도 쓴다 — PC 표시는 떼고, 폰 사용법(손가락으로 두르기)을 본문에 밝힌다
+    expect(a.badge).toBeUndefined();
+    expect((a.paragraphs ?? []).join(' ')).toContain('손가락');
     expect((a.paragraphs ?? []).join(' ')).toContain('무료로 하루 3번, PRO는 하루 20번');
     expect(a.gates).toContain('route');
     expect(a.images?.length).toBeGreaterThanOrEqual(1);

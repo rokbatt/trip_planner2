@@ -1174,13 +1174,14 @@ async function renderBoardMapView(mapView: HTMLElement, tripId: string): Promise
   boardArea = null;
   const fine = isFinePointer();
   let penSlot = mapView.querySelector('#bd-tool-pen') as HTMLElement | null;
-  const areaSlot = mapView.querySelector('#bd-tool-area') as HTMLElement | null;
+  let areaSlot = mapView.querySelector('#bd-tool-area') as HTMLElement | null;
   if (!fine) {
     const float = document.createElement('div');
     float.className = 'bd-map-tools bd-map-tools-float';
-    float.innerHTML = '<span class="bd-tool-slot" id="bd-tool-pen-touch"></span>';
+    float.innerHTML = '<span class="bd-tool-slot" id="bd-tool-pen-touch"></span><span class="bd-tool-slot" id="bd-tool-area-touch"></span>';
     mapEl.appendChild(float);
     penSlot = float.querySelector('#bd-tool-pen-touch');
+    areaSlot = float.querySelector('#bd-tool-area-touch');
   }
   if (penSlot) {
     boardPen = mountPen({
@@ -1189,16 +1190,17 @@ async function renderBoardMapView(mapView: HTMLElement, tripId: string): Promise
       toolsEl: penSlot,
       tripId,
       destinationId: boardActiveDest && !isSyntheticDestination(boardActiveDest.id) ? boardActiveDest.id : null,
+      onActivate: () => boardArea?.disarm(),
     });
   }
-  // 영역 검색은 아직 PC만(터치 배치는 다음 단계)
-  if (areaSlot && fine) {
+  if (areaSlot) {
     boardArea = mountAreaSearch({
       g,
       map,
       toolsEl: areaSlot,
-      // 결과는 왼쪽 체크인 칸에 — 지도를 좁히지 않는다
-      panelHost: boardContainer?.querySelector('.bd-layout.is-map .bd-inbox') as HTMLElement | null,
+      // PC: 결과는 왼쪽 체크인 칸에 — 지도를 좁히지 않는다. 터치 기기는 지도 위 바닥 시트(칸을 넘기지 않으면 시트)
+      panelHost: fine ? boardContainer?.querySelector('.bd-layout.is-map .bd-inbox') as HTMLElement | null : null,
+      onArm: () => boardPen?.stop(),
       isPenActive: () => !!boardPen?.isActive(),
       onAdd: (p) => addExploreToInbox(tripId, p),
     });
