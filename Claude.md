@@ -168,6 +168,7 @@
 - 내용 원칙: 운영 시간·요금·비자처럼 바뀌는 값은 적지 않고 페이지마다 "출발 전 공식 안내 확인"을 둔다(3-1). 말투는 사람 말투, "~로 알려져 있어요" 반복 금지.
 - **서비스워커는 `/travel/`을 가로채지 않는다**(`sw-template.js`) — 가로채면 그 HTML이 앱 셸 `/`로 저장돼 다음 접속에 앱 대신 뜬다.
 - 사이트맵·canonical·og 주소는 빌드 변수 `VITE_SITE_URL`(= `https://www.mongsil2.com`)에서 온다. 소유 확인은 `VITE_GOOGLE_SITE_VERIFICATION`·`VITE_NAVER_SITE_VERIFICATION`(빌드 변수, 바꾸면 재빌드).
+- 방문 통계는 Cloudflare Web Analytics(쿠키 없음). 빌드 변수 `VITE_CF_ANALYTICS_TOKEN`(대시보드 Web Analytics가 주는 32자 토큰)이 있을 때만 `index.html`과 `/travel/` 페이지에 비콘이 들어간다. 해시 라우터 안쪽(트립)은 페이지뷰로 안 잡힌다.
 - 사이트 이름 "몽실이"는 `<title>`·`og:site_name`·WebSite JSON-LD 세 곳이 같아야 한다. 검색 결과 로고용으로 SVG와 192px PNG 아이콘을 함께 선언한다.
 - 공개 경로를 지우거나 이름을 바꾸면 이미 색인된 주소가 404가 된다 → 사용자에게 먼저 말한다. `robots.txt`·사이트맵·`noindex`를 건드릴 때도 마찬가지.
 - 등록 현황(2026-11-30): 구글 서치 콘솔(도메인 속성 `mongsil2.com`, 사이트맵 24개 발견, 랜딩 색인됨 — "몽실이" 검색 1위 확인), 네이버 서치어드바이저(사이트 등록·사이트맵·수집 요청).

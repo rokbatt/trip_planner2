@@ -2,7 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { dirname, resolve } from 'path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
-import { appendSitemapLine, buildSitemap, normalizeOrigin, PUBLIC_PATHS, verificationTags } from './src/seo/seoFiles';
+import { analyticsTag, appendSitemapLine, buildSitemap, normalizeOrigin, PUBLIC_PATHS, verificationTags } from './src/seo/seoFiles';
 import { destinationFiles } from './src/seo/destinationPage';
 import { destinationPaths } from './src/seo/destinations';
 
@@ -45,7 +45,10 @@ function siteUrlPlugin(mode: string): Plugin {
           naver: env.VITE_NAVER_SITE_VERIFICATION,
         });
 
-        return html.replaceAll('%SITE_URL%', origin).replace('<!--SEO_VERIFICATION-->', verification);
+        return html
+          .replaceAll('%SITE_URL%', origin)
+          .replace('<!--SEO_VERIFICATION-->', verification)
+          .replace('<!--CF_ANALYTICS-->', analyticsTag(env.VITE_CF_ANALYTICS_TOKEN));
       },
     },
   };
@@ -62,10 +65,11 @@ function seoFilesPlugin(mode: string): Plugin {
     closeBundle() {
       const origin = resolveOrigin(mode);
       // 목적지 공개 페이지(/travel/…) — 자바스크립트 없이 읽히는 정적 HTML. 도메인을 몰라도 만든다(canonical만 상대 주소가 된다)
+      const beacon = analyticsTag(loadEnv(mode, process.cwd(), '').VITE_CF_ANALYTICS_TOKEN);
       for (const f of destinationFiles(origin)) {
         const out = resolve(__dirname, 'dist', f.file);
         mkdirSync(dirname(out), { recursive: true });
-        writeFileSync(out, f.html);
+        writeFileSync(out, f.html.replace('</head>', `${beacon}\n</head>`));
       }
       const sitemap = buildSitemap(origin, [...PUBLIC_PATHS, ...destinationPaths()]);
       if (!sitemap) return; // 경고는 siteUrlPlugin이 이미 낸다
