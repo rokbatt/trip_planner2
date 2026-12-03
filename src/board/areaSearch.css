@@ -176,3 +176,29 @@
 .bd-area-list { padding-top: 8px; padding-right: 2px; }
 
 .bd-area-pro { margin-left: 4px; padding: 2px 8px; border: 0; border-radius: 999px; background: #0B2A5C; color: #fff; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+
+/* ── 터치 그리기(펜·영역 검색 공용, board/mapPixel.ts setTouchDrawLock) ──
+   그리는 도구가 켜진 동안 손가락이 지도 이동·화면 스크롤·길게 누르기 메뉴가 아니라 선이 되게 한다. */
+.bd-touch-draw {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* 두 손가락 확대가 잠긴 동안 쓰는 ＋/－ — 오른쪽 가운데(바닥 바·왼쪽 위 도구와 겹치지 않는 자리) */
+.bd-zoom-ctl {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 6;
+  display: flex; flex-direction: column;
+  border-radius: 14px; overflow: hidden;
+  background: #FFFFFF;
+  box-shadow: 0 4px 16px rgba(11,42,92,0.18);
+}
+.bd-zoom-ctl button {
+  display: grid; place-items: center;
+  width: 44px; height: 44px;
+  border: none; background: transparent; color: #0B2A5C; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bd-zoom-ctl button + button { border-top: 1px solid rgba(130,150,170,0.22); }
+.bd-zoom-ctl button:active { background: #EEF5FC; }
+.bd-zoom-ctl svg { width: 20px; height: 20px; }
