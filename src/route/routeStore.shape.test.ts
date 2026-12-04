@@ -11,8 +11,8 @@ const st = (id: string): StoredStop => ({
 const NEXT = { id: 'vie' } as unknown as TripDestination;
 
 describe('shapeStoredPlan — 프라하 12/20 = 비엔나 12/20', () => {
-  const prgShape: DayShape = { base: 0, count: 3, lastIndex: 2, absorbedNext: NEXT };
-  const vieShape: DayShape = { base: 1, count: 3, lastIndex: 3, absorbedNext: null };
+  const prgShape: DayShape = { base: 0, count: 3, lastIndex: 2, absorbedNext: NEXT, sharedPrev: null };
+  const vieShape: DayShape = { base: 1, count: 3, lastIndex: 3, absorbedNext: null, sharedPrev: null };
 
   it('프라하 마지막 날 뒤에 비엔나 day_index 0 정류지를 이어 붙인다', () => {
     const prg: StoredDay[] = [{ dayIndex: 2, stops: [st('hotelP'), st('castle')] }];
@@ -34,5 +34,15 @@ describe('shapeStoredPlan — 프라하 12/20 = 비엔나 12/20', () => {
   it('합칠 게 없으면 그대로', () => {
     const prg: StoredDay[] = [{ dayIndex: 0, stops: [st('a')] }];
     expect(shapeStoredPlan(prg, [{ dayIndex: 0, stops: [] }], prgShape)).toEqual(prg);
+  });
+
+  it('빈에서 보는 첫 날(12/20) = 프라하 마지막 날 행 + 빈 첫 날에 남아 있던 정류지', () => {
+    const PREV = { id: 'prg' } as unknown as TripDestination;
+    const vieView: DayShape = { base: 0, count: 4, lastIndex: 3, absorbedNext: null, sharedPrev: { dest: PREV, lastIndex: 2 } };
+    const prg: StoredDay[] = [{ dayIndex: 2, stops: [st('hotelP'), st('castle')] }];
+    const vie: StoredDay[] = [{ dayIndex: 0, stops: [st('opera')] }, { dayIndex: 1, stops: [st('x')] }];
+    const out = shapeStoredPlan(vie, null, vieView, prg);
+    expect(out.map((d) => d.dayIndex)).toEqual([0, 1]);
+    expect(out[0].stops.map((s) => s.placeId)).toEqual(['hotelP', 'castle', 'opera']);
   });
 });

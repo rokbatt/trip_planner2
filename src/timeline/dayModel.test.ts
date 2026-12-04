@@ -49,7 +49,8 @@ vi.mock('../route/routeStore', async (importOriginal) => {
       const own = PLANS.table[destId];
       if (!own) return null;
       const next = shape.absorbedNext ? PLANS.table[shape.absorbedNext.id] ?? null : null;
-      return orig.shapeStoredPlan(own as never, next as never, shape);
+      const prev = shape.sharedPrev ? PLANS.table[shape.sharedPrev.dest.id] ?? null : null;
+      return orig.shapeStoredPlan(own as never, next as never, shape, prev as never);
     }),
     isRouteStorageReady: () => true,
   };
@@ -159,10 +160,13 @@ describe('loadTripDayModel — 여행지를 이어붙인다', () => {
 });
 
 describe('loadDayModel — PC는 활성 여행지 하나만', () => {
-  it('활성 여행지(푸켓)의 DAY만, 여행 전체 번호로 돌려준다', async () => {
+  // 한 여행지만 볼 땐 방콕과 겹치는 10/29도 푸켓의 첫 DAY로 보인다 — 방콕 마지막 날과 같은 DAY 4
+  it('활성 여행지(푸켓)의 DAY만, 겹치는 첫 날(방콕 마지막 날과 같은 DAY)부터 여행 전체 번호로 돌려준다', async () => {
     const m = await loadDayModel(TRIP);
-    expect(m.days).toHaveLength(4);
-    expect(m.days.map((d) => d.label)).toEqual(['DAY 5', 'DAY 6', 'DAY 7', 'DAY 8']);
+    expect(m.days).toHaveLength(5);
+    expect(m.days.map((d) => d.label)).toEqual(['DAY 4', 'DAY 5', 'DAY 6', 'DAY 7', 'DAY 8']);
+    expect(m.days[0].date).toBe('2026-10-29');
+    expect(m.days[0].stops.map((s) => s.name)).toEqual(['카타 비치']);
     expect(m.days.every((d) => d.destId === 'd-pkt')).toBe(true);
     expect(vi.mocked(loadRoutePlanShaped)).toHaveBeenCalledTimes(1);
   });
