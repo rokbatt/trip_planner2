@@ -303,6 +303,11 @@ export interface DayShape {
   lastIndex: number;
   /** 마지막 날에 첫 날을 합쳐 주는 다음 여행지(없으면 null) */
   absorbedNext: TripDestination | null;
+  /**
+   * 한 여행지만 보는 화면(ROUTE·PC TIMELINE)에서 첫 날을 앞 여행지와 함께 보여줄 때만 채워진다(showSharedFirst).
+   * 그 첫 날(day_index 0)은 앞 여행지의 마지막 날(lastIndex)과 같은 하루라, 그 행에서 읽고 그 행에 저장한다.
+   */
+  sharedPrev: { dest: TripDestination; lastIndex: number } | null;
 }
 
 function sortedReal(dests: TripDestination[]): TripDestination[] {
@@ -311,16 +316,30 @@ function sortedReal(dests: TripDestination[]): TripDestination[] {
     .sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
 }
 
-/** 여행지 목록에서 destId의 DAY 배치를 계산한다. 못 찾으면 (앞뒤 연결 없는) 보통 배치 */
-export function destDayShape(dests: TripDestination[], destId: string | null, trip: Trip): DayShape {
+/**
+ * 여행지 목록에서 destId의 DAY 배치를 계산한다. 못 찾으면 (앞뒤 연결 없는) 보통 배치.
+ * 여행 전체를 한 줄로 잇는 화면(폰·서류)은 넘어가는 날을 앞 여행지에만 둔다(base=1).
+ * 한 여행지만 보는 화면은 showSharedFirst로 그 날도 첫 DAY로 보여준다(빈도 12/20부터) — 같은 하루라 앞 여행지 행을 같이 쓴다.
+ */
+export function destDayShape(
+  dests: TripDestination[],
+  destId: string | null,
+  trip: Trip,
+  opts: { showSharedFirst?: boolean } = {}
+): DayShape {
   const sorted = sortedReal(dests);
   const i = destId ? sorted.findIndex((d) => d.id === destId) : -1;
   const dest = i >= 0 ? sorted[i] : null;
   const total = destinationDayCount(dest, trip);
-  const base = i > 0 && sharesBoundaryDay(sorted[i - 1], sorted[i]) ? 1 : 0;
+  const prevShares = i > 0 && sharesBoundaryDay(sorted[i - 1], sorted[i]);
   const next = i >= 0 ? sorted[i + 1] : undefined;
   const absorbedNext = dest && next && sharesBoundaryDay(dest, next) ? next : null;
-  return { base, count: Math.max(1, total - base), lastIndex: total - 1, absorbedNext };
+  if (prevShares && opts.showSharedFirst) {
+    const prev = sorted[i - 1];
+    return { base: 0, count: total, lastIndex: total - 1, absorbedNext, sharedPrev: { dest: prev, lastIndex: destinationDayCount(prev, trip) - 1 } };
+  }
+  const base = prevShares ? 1 : 0;
+  return { base, count: Math.max(1, total - base), lastIndex: total - 1, absorbedNext, sharedPrev: null };
 }
 
 /**

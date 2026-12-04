@@ -45,4 +45,12 @@ describe('destDayShape — 여행지가 바뀌는 날은 하루', () => {
     expect(dayNumberOffsetFor([PRG, VIE], 'vie', TRIP)).toBe(3);
     expect(dayNumberOffsetFor([PRG, VIE], 'prg', TRIP)).toBe(0);
   });
+
+  it('한 여행지만 보는 화면에선 빈도 12/20(DAY 3)부터 — 그 날은 프라하 마지막 날 행을 같이 쓴다', () => {
+    const s = destDayShape([PRG, VIE], 'vie', TRIP, { showSharedFirst: true });
+    expect(s).toMatchObject({ base: 0, count: 4, lastIndex: 3 });
+    expect(s.sharedPrev?.dest.id).toBe('prg');
+    expect(s.sharedPrev?.lastIndex).toBe(2);
+    expect(dayNumberOffsetFor([PRG, VIE], 'vie', TRIP) - 1).toBe(2); // 빈 첫 DAY = DAY 3
+  });
 });

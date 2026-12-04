@@ -319,8 +319,18 @@ async function remapProgress(
  * 프라하 마지막 날을 저장할 때 비엔나 day_index 0은 비운다. 읽기·저장·초기화는 모두 이 *Shaped 함수를 지난다.
  */
 /** 읽어 온 두 여행지의 동선을 DayShape대로 맞춘다(순수) — 앞 여행지에 넘긴 날은 빼고, 다음 여행지의 첫 날은 마지막 날 뒤에 붙인다 */
-export function shapeStoredPlan(own: StoredDay[], next: StoredDay[] | null, shape: DayShape): StoredDay[] {
+export function shapeStoredPlan(own: StoredDay[], next: StoredDay[] | null, shape: DayShape, prev: StoredDay[] | null = null): StoredDay[] {
   let out = shape.base > 0 ? own.filter((d) => d.dayIndex >= shape.base) : own;
+  // 앞 여행지와 함께 보여주는 첫 날: 앞 여행지 마지막 날 행 + (예전에 이 여행지 첫 날에 저장된) 정류지
+  if (shape.sharedPrev) {
+    const lastIdx = shape.sharedPrev.lastIndex;
+    const merged = [
+      ...(prev?.find((d) => d.dayIndex === lastIdx)?.stops ?? []),
+      ...(out.find((d) => d.dayIndex === 0)?.stops ?? []),
+    ];
+    out = out.filter((d) => d.dayIndex !== 0);
+    if (merged.length > 0) out = [{ dayIndex: 0, stops: merged }, ...out];
+  }
   const first = shape.absorbedNext ? next?.find((d) => d.dayIndex === 0)?.stops ?? [] : [];
   if (first.length > 0) {
     const last = out.find((d) => d.dayIndex === shape.lastIndex);
@@ -339,7 +349,12 @@ export async function loadRoutePlanShaped(destinationId: string, shape: DayShape
     next = await loadRoutePlan(shape.absorbedNext.id);
     if (!next) return null; // 읽지 못했으면 "비었다"로 오해하지 않게 실패로 돌려준다
   }
-  return shapeStoredPlan(plan, next, shape);
+  let prev: StoredDay[] | null = null;
+  if (shape.sharedPrev) {
+    prev = await loadRoutePlan(shape.sharedPrev.dest.id);
+    if (!prev) return null;
+  }
+  return shapeStoredPlan(plan, next, shape, prev);
 }
 
 export async function saveRouteDayShaped(
@@ -349,6 +364,12 @@ export async function saveRouteDayShaped(
   stops: StoredStop[],
   shape: DayShape
 ): Promise<SaveResult> {
+  // 앞 여행지와 같은 하루인 첫 날은 앞 여행지의 마지막 날 행에 저장하고, 이 여행지 첫 날에 남은 옛 정류지는 비운다
+  if (shape.sharedPrev && dayIndex === 0) {
+    const shared = await saveRouteDay(tripId, shape.sharedPrev.dest.id, shape.sharedPrev.lastIndex, stops);
+    if (shared === 'ok') await emptyRouteDayIfAny(tripId, destinationId, 0);
+    return shared;
+  }
   const result = await saveRouteDay(tripId, destinationId, dayIndex, stops);
   if (result === 'ok' && shape.absorbedNext && dayIndex === shape.lastIndex) {
     await emptyRouteDayIfAny(tripId, shape.absorbedNext.id, 0);

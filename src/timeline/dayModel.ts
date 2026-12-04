@@ -466,9 +466,10 @@ async function buildDestinationDays(
       (id): id is string => !!id
     )
   );
-  // 마지막 날이 다음 여행지(비엔나)의 숙소에서 끝나므로 그 숙소도 "숙소"로 알아봐야 한다
-  if (shape.absorbedNext) {
-    (await loadStaySegments(trip, shape.absorbedNext)).forEach((s) => {
+  // 여행지가 겹치는 날은 상대 여행지(다음·앞)의 숙소에서 끝나거나 시작하므로 그 숙소도 "숙소"로 알아봐야 한다
+  for (const other of [shape.absorbedNext, shape.sharedPrev?.dest]) {
+    if (!other) continue;
+    (await loadStaySegments(trip, other)).forEach((s) => {
       if (s.basecamp_place_id) basecampIds.add(s.basecamp_place_id);
     });
   }
@@ -514,8 +515,10 @@ async function loadActiveOnly(
 
   // ROUTE와 같은 계산 — 이 여행지 앞에 다른 여행지가 있으면 그만큼 DAY 번호를 밀어서
   // 여행 전체 기준으로 이어지는 번호를 보여준다(예: 방콕 DAY1~3 다음 푸켓은 DAY4부터).
-  const offset = activeId ? dayNumberOffsetFor(destinations, activeId, trip) : 0;
-  const built = await buildDestinationDays(trip, dest, placeById, offset, destDayShape(destinations, activeId, trip));
+  // 한 여행지만 보는 화면이라 앞 여행지와 겹치는 첫 날도 보여준다(빈 12/20 = 프라하 마지막 DAY와 같은 번호)
+  const shape = destDayShape(destinations, activeId, trip, { showSharedFirst: true });
+  const offset = activeId ? dayNumberOffsetFor(destinations, activeId, trip) - (shape.sharedPrev ? 1 : 0) : 0;
+  const built = await buildDestinationDays(trip, dest, placeById, offset, shape);
 
   return {
     days: built.days,

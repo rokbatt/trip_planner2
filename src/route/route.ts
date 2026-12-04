@@ -290,11 +290,13 @@ let dayNumberOffset = 0;
  * (비엔나 쪽 첫 날은 건너뛴다: base=1) 프라하의 마지막 날은 비엔나 숙소에서 끝난다(absorbedNext).
  * 저장된 day_index와 화면의 DAY 위치는 base만큼 다르다.
  */
-let dayShape: DayShape = { base: 0, count: 0, lastIndex: 0, absorbedNext: null };
+let dayShape: DayShape = { base: 0, count: 0, lastIndex: 0, absorbedNext: null, sharedPrev: null };
 /** 마지막 날을 합쳐 받은 다음 여행지의 숙소(그날 끝나는 곳) */
 let absorbedNextBasecamp: Place | null = null;
-/** 다음 여행지의 장소 id — 이 여행지의 마지막 날에만 후보로 보인다 */
-let nextDestPlaceIds = new Set<string>();
+/** 첫 날을 앞 여행지와 함께 보여줄 때, 그날 시작하는 앞 여행지 숙소 */
+let sharedPrevBasecamp: Place | null = null;
+/** 상대 여행지(다음·앞)의 장소 id — 두 여행지가 겹치는 날에만 후보로 보인다 */
+let otherDestPlaceIds = new Set<string>();
 /** 다른 여행지의 날짜 탭을 눌러 여행지를 옮긴 직후 열 DAY 위치(화면의 0-based). 한 번 쓰고 비운다 */
 let pendingDayIndex: number | null = null;
 /** 날짜 탭 줄을 마지막으로 가운데 맞춘 DAY — 같은 DAY면 다시 맞추지 않는다 */
@@ -367,8 +369,9 @@ export function teardownRoute(): void {
   activeDestId = null;
   activeDestName = '';
   dayNumberOffset = 0;
-  dayShape = { base: 0, count: 0, lastIndex: 0, absorbedNext: null };
+  dayShape = { base: 0, count: 0, lastIndex: 0, absorbedNext: null, sharedPrev: null };
   absorbedNextBasecamp = null;
+  sharedPrevBasecamp = null;
   dayTabsCenteredKey = '';
   allDestinations = [];
   aiPlanBusy = false;
@@ -992,30 +995,39 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   // SHORTLIST Step3의 "확정" 목록(숙소 4km 이내로 자동 필터링됨)이 아니라, 이 여행지에서
   // Brainstorm으로 분류한 장소 전체를 후보로 쓴다 — 숙소 근처만 보이던 문제 수정.
   // (loadPlaces가 이미 mood(VISIT/FOOD/ACTIVITY로 분류됨)가 있는 것만 불러온 상태)
-  // 여행지가 바뀌는 날(프라하 12/20 → 비엔나)은 이 여행지의 마지막 날이 하루를 가져가므로, 그날을 짤 수 있게
-  // 다음 여행지의 숙소·장소도 불러온다. 다음 여행지 장소는 그 마지막 날에만 후보로 보인다(candidateVisible).
+  // 여행지가 바뀌는 날(프라하 12/20 → 빈 12/20)은 두 여행지 모두에서 같은 하루로 보인다 — 프라하에선 마지막 DAY,
+  // 빈에선 첫 DAY(같은 DAY 번호, 같은 저장 행). 그날을 짤 수 있게 상대 여행지의 숙소·장소도 불러온다.
+  // 상대 여행지 장소는 그날에만 후보로 보인다(candidateVisible).
   const shape: DayShape = activeDestId
-    ? destDayShape(dests, activeDestId, trip)
-    : { base: 0, count: 0, lastIndex: 0, absorbedNext: null };
+    ? destDayShape(dests, activeDestId, trip, { showSharedFirst: true })
+    : { base: 0, count: 0, lastIndex: 0, absorbedNext: null, sharedPrev: null };
   absorbedNextBasecamp = null;
-  nextDestPlaceIds = new Set();
+  sharedPrevBasecamp = null;
+  otherDestPlaceIds = new Set();
+  const sortedSegs = async (d: TripDestination) =>
+    [...(await loadStaySegments(trip, d))].sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
   if (shape.absorbedNext) {
-    const nextSegs = [...(await loadStaySegments(trip, shape.absorbedNext))].sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
-    const nextBcId = nextSegs[0]?.basecamp_place_id ?? null;
+    const nextBcId = (await sortedSegs(shape.absorbedNext))[0]?.basecamp_place_id ?? null; // 다음 여행지 첫 밤의 숙소
     absorbedNextBasecamp = nextBcId ? placeById.get(nextBcId) ?? null : null;
   }
-  const nextDest = shape.absorbedNext;
+  if (shape.sharedPrev) {
+    const prevSegs = await sortedSegs(shape.sharedPrev.dest);
+    const prevBcId = prevSegs[prevSegs.length - 1]?.basecamp_place_id ?? null; // 앞 여행지 마지막 밤의 숙소
+    sharedPrevBasecamp = prevBcId ? placeById.get(prevBcId) ?? null : null;
+  }
+  const otherDests = [shape.absorbedNext, shape.sharedPrev?.dest].filter((d): d is TripDestination => !!d);
   candidatePlaces = [...placeById.values()].filter(
     (p) =>
       p.id !== basecampId &&
       p.id !== absorbedNextBasecamp?.id &&
+      p.id !== sharedPrevBasecamp?.id &&
       p.lat != null &&
       p.lng != null &&
-      (!activeDest || placeBelongsToDestination(p, activeDest) || (!!nextDest && placeBelongsToDestination(p, nextDest)))
+      (!activeDest || placeBelongsToDestination(p, activeDest) || otherDests.some((od) => placeBelongsToDestination(p, od)))
   );
-  if (nextDest && activeDest) {
+  if (otherDests.length && activeDest) {
     candidatePlaces.forEach((p) => {
-      if (!placeBelongsToDestination(p, activeDest) && placeBelongsToDestination(p, nextDest)) nextDestPlaceIds.add(p.id);
+      if (!placeBelongsToDestination(p, activeDest)) otherDestPlaceIds.add(p.id);
     });
   }
 
@@ -1033,7 +1045,7 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   // 이동하는 실제 하루라 그 자체가 DAY여야 한다. nights만 쓰면 그 마지막 날이 통째로 빠져서
   // (예: 26~30일, 4박인데 DAY1~4까지만 생기고 30일이 아예 안 잡히는) 버그가 있었다.
   const dayCountRaw = Math.max(2, Math.min(nights, 10) + 1);
-  dayShape = activeDestId ? shape : { base: 0, count: dayCountRaw, lastIndex: dayCountRaw - 1, absorbedNext: null };
+  dayShape = activeDestId ? shape : { base: 0, count: dayCountRaw, lastIndex: dayCountRaw - 1, absorbedNext: null, sharedPrev: null };
   const dayCount = dayShape.count;
   // 앞 여행지가 가져간 첫 날(base)은 건너뛰므로 화면의 첫 DAY는 base일 뒤 날짜다
   if (dayRangeStartDate && dayShape.base > 0) {
@@ -1045,7 +1057,8 @@ async function buildFromShortlist(trip: Trip, places: Place[]): Promise<void> {
   // 이 여행지 앞에 다른 여행지가 있으면(날짜순) 그만큼 DAY 번호를 밀어서, 여행 전체 기준으로
   // 이어지는 번호를 보여준다(예: 방콕 DAY1~3 다음 푸켓은 DAY4부터). 날짜가 비어 있는 여행지가
   // 섞여 있어도(아직 계획 중) 에러 없이 1일치로 계산해 넘어간다.
-  dayNumberOffset = activeDestId ? dayNumberOffsetFor(dests, activeDestId, trip) : 0;
+  // 첫 날을 앞 여행지와 함께 보여주면 그 날은 앞 여행지 마지막 DAY와 같은 번호다(빈 12/20 = DAY 3)
+  dayNumberOffset = activeDestId ? dayNumberOffsetFor(dests, activeDestId, trip) - (shape.sharedPrev ? 1 : 0) : 0;
 
   days = Array.from({ length: dayCount }, (_, i) => ({
     id: 'day-' + (i + 1),
@@ -1181,6 +1194,16 @@ function isAbsorbingDay(dayIndex: number): boolean {
   return !!dayShape.absorbedNext && dayIndex === days.length - 1;
 }
 
+/** 앞 여행지의 마지막 날과 같은 하루인 첫 날인가(빈에서 본 12/20) */
+function isSharedFirstDay(dayIndex: number): boolean {
+  return !!dayShape.sharedPrev && dayIndex === 0;
+}
+
+/** 두 여행지가 겹치는 하루인가 */
+function isSharedDay(dayIndex: number): boolean {
+  return isAbsorbingDay(dayIndex) || isSharedFirstDay(dayIndex);
+}
+
 /** 이 여행지 자신의 숙소(다음 여행지로 넘어가는 날의 끝 숙소 대체를 적용하지 않은 값) */
 function ownBasecampForDay(dayIndex: number): Place | null {
   if (staySegments.length <= 1) return basecamp;
@@ -1210,6 +1233,8 @@ function ownBasecampForDay(dayIndex: number): Place | null {
  * 없으면(체크아웃이 없는 보통의 날) 오늘 묵는 숙소와 동일하다.
  */
 function startHotelForDay(dayIndex: number): Place | null {
+  // 앞 여행지에서 넘어오는 첫 날은 앞 여행지 숙소(전날 밤 묵은 곳)에서 시작한다
+  if (isSharedFirstDay(dayIndex) && sharedPrevBasecamp) return sharedPrevBasecamp;
   if (staySegments.length <= 1) return basecamp;
   const dateISO = dayDateISO(dayIndex);
   if (dateISO) {
@@ -1305,7 +1330,7 @@ function departureAirportPlace(): Place | null {
  * 다르게 나온다 — startHotelForDay/basecampForDay 참고. */
 function dayAnchorIds(dayIndex: number): { startId: string | null; endId: string | null } {
   // 도착 공항은 이 여행지에 실제로 도착하는 날(첫 날을 앞 여행지에 넘기지 않은 경우)에만 시작이 된다
-  const isFirstDay = dayIndex === 0 && dayShape.base === 0;
+  const isFirstDay = dayIndex === 0 && dayShape.base === 0 && !dayShape.sharedPrev;
   const isLastDay = dayIndex === days.length - 1;
   const startHotel = startHotelForDay(dayIndex);
   const endHotel = basecampForDay(dayIndex);
@@ -1333,6 +1358,19 @@ function ensureDayAnchors(day: RouteDay): void {
   // — 어차피 "그 숙소에서 하루를 보낸다"는 의미는 한 번만 있어도 충분히 전달된다.
   if (endId && endId !== startId && !day.stopIds.includes(endId)) {
     day.stopIds.push(endId);
+  }
+
+  // 앞 여행지에서 넘어오는 날: 이 여행지의 도착 역·공항이 정해져 있으면 숙소(끝) 바로 앞에 한 번 넣는다
+  if (isSharedFirstDay(dayIndex)) {
+    const arr = arrivalAirportPlace();
+    if (arr && !day.stopIds.includes(arr.id)) {
+      const endIdx = endId ? day.stopIds.indexOf(endId) : -1;
+      day.stopIds.splice(endIdx === -1 ? day.stopIds.length : endIdx, 0, arr.id);
+    }
+    if (arr && activeDestArrivalTime) {
+      const key = timeKey(day.id, arr.id);
+      if (!timeOverride.has(key)) timeOverride.set(key, activeDestArrivalTime);
+    }
   }
 
   // 다음 여행지로 넘어가는 날: 이 여행지의 출발 역·공항이 정해져 있으면 다음 여행지 숙소(끝) 바로 앞에 한 번 넣는다
@@ -1623,7 +1661,11 @@ function renderDayTabs(container: HTMLElement): void {
         }).length;
         const filled = realCount > 0;
         const color = dayColorFor(i);
-        const moveNote = isAbsorbingDay(i) && dayShape.absorbedNext ? ' · ' + activeDestName + ' → ' + dayShape.absorbedNext.name : '';
+        const moveNote = isAbsorbingDay(i) && dayShape.absorbedNext
+          ? ' · ' + activeDestName + ' → ' + dayShape.absorbedNext.name
+          : isSharedFirstDay(i) && dayShape.sharedPrev
+            ? ' · ' + dayShape.sharedPrev.dest.name + ' → ' + activeDestName
+            : '';
         return [
           i > 0 ? '<span class="rt-daytab-line" aria-hidden="true"></span>' : '',
           '<button type="button" class="rt-daytab' + (active ? ' active' : '') + '" data-day="' + d.id + '"' +
@@ -1911,7 +1953,7 @@ async function addSearchResultToDay(p: Place, container: HTMLElement, cacheSourc
   });
   placeById.set(result.place.id, result.place);
   if (!candidatePlaces.some((cp) => cp.id === result.place.id)) candidatePlaces.push(result.place);
-  if (dayShape.absorbedNext && result.place.destination_id === dayShape.absorbedNext.id) nextDestPlaceIds.add(result.place.id);
+  if (result.place.destination_id && result.place.destination_id !== activeDestId) otherDestPlaceIds.add(result.place.id);
   pushHistory();
   appendStopBeforeEndAnchor(activeDay(), result.place.id);
   closePlaceCard();
@@ -1946,22 +1988,28 @@ async function addExploreToDay(p: ExplorePlace, container: HTMLElement): Promise
  * (프라하 성은 프라하, 비엔나 오페라하우스는 비엔나)이고, 그 외엔 지금 여행지다.
  */
 function destinationForNewPlace(lat: number | null | undefined, lng: number | null | undefined): string | null {
-  const next = dayShape.absorbedNext;
+  const idx = days.findIndex((d) => d.id === activeDayId);
+  // 겹치는 날의 상대 여행지와 그 숙소 — 프라하에서 보면 빈, 빈에서 보면 프라하
+  const other = isAbsorbingDay(idx)
+    ? { dest: dayShape.absorbedNext, hotel: absorbedNextBasecamp }
+    : isSharedFirstDay(idx)
+      ? { dest: dayShape.sharedPrev?.dest ?? null, hotel: sharedPrevBasecamp }
+      : null;
+  const ownHotel = basecamp;
   if (
-    next && lat != null && lng != null && basecamp && absorbedNextBasecamp &&
-    basecamp.lat != null && basecamp.lng != null && absorbedNextBasecamp.lat != null && absorbedNextBasecamp.lng != null &&
-    isAbsorbingDay(days.findIndex((d) => d.id === activeDayId))
+    other?.dest && other.hotel && ownHotel && lat != null && lng != null &&
+    ownHotel.lat != null && ownHotel.lng != null && other.hotel.lat != null && other.hotel.lng != null
   ) {
-    const own = haversineKm(lat, lng, basecamp.lat, basecamp.lng);
-    const other = haversineKm(lat, lng, absorbedNextBasecamp.lat, absorbedNextBasecamp.lng);
-    return other < own ? next.id : activeDestId;
+    const dOwn = haversineKm(lat, lng, ownHotel.lat, ownHotel.lng);
+    const dOther = haversineKm(lat, lng, other.hotel.lat, other.hotel.lng);
+    return dOther < dOwn ? other.dest.id : activeDestId;
   }
   return activeDestId;
 }
 
-/** 다음 여행지(비엔나)의 장소는 그 여행지로 넘어가는 마지막 날에만 후보로 보인다 */
+/** 상대 여행지 장소는 두 여행지가 겹치는 날에만 후보로 보인다 */
 function candidateVisible(p: Place): boolean {
-  return !nextDestPlaceIds.has(p.id) || isAbsorbingDay(days.findIndex((d) => d.id === activeDayId));
+  return !otherDestPlaceIds.has(p.id) || isSharedDay(days.findIndex((d) => d.id === activeDayId));
 }
 
 function filteredCandidates(): Place[] {
@@ -2755,7 +2803,7 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
 
     const hotelIds = new Set(days.map((_, i) => [basecampForDay(i)?.id, startHotelForDay(i)?.id]).flat().filter(Boolean));
     const planPlaces = candidatePlaces.filter(
-      (p) => !nextDestPlaceIds.has(p.id) && p.lat != null && p.lng != null && !p.id.startsWith('adhoc-') && !isRevisitId(p.id) && p.mood !== '숙소' && !hotelIds.has(p.id)
+      (p) => !otherDestPlaceIds.has(p.id) && p.lat != null && p.lng != null && !p.id.startsWith('adhoc-') && !isRevisitId(p.id) && p.mood !== '숙소' && !hotelIds.has(p.id)
     );
     if (planPlaces.length === 0) {
       window.alert('일정에 넣을 장소가 없어요. Brainstorm에서 장소를 분류해 주세요.');
@@ -2817,6 +2865,23 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
 
     snapshotBeforeAiPlan();
     days.forEach((d) => pushHistory(d.id));
+    // 두 여행지가 겹치는 날은 상대 여행지 쪽 일정(장소·시각)을 남겨 둔다 — AI는 이 여행지 장소만 다시 짠다
+    const keptShared = new Map<string, { ids: string[]; times: Array<[string, string]> }>();
+    days.forEach((d, i) => {
+      if (!isSharedDay(i)) return;
+      const ids = d.stopIds.filter((id) => {
+        const p = placeById.get(id);
+        if (!p || isAnyAnchor(p, i)) return false;
+        if (isRevisitId(id)) return !isPlaceholderPurpose(lodgingRevisitPurpose.get(id)); // AI가 다시 만드는 "장소 미정" 식사는 버림
+        if (id.startsWith('adhoc-')) return true;
+        return !!p.destination_id && p.destination_id !== activeDestId;
+      });
+      const times = ids
+        .map((id) => [id, timeOverride.get(timeKey(d.id, id))] as const)
+        .filter((t): t is readonly [string, string] => !!t[1])
+        .map(([id, t]) => [id, t] as [string, string]);
+      keptShared.set(d.id, { ids, times });
+    });
     days.forEach((d) => { d.stopIds = []; });
     timeOverride.clear();
     legModeOverride.clear();
@@ -2828,6 +2893,11 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
       const ids: string[] = [];
       if (i === 0 && arrPlace) {
         if (!placeById.has(arrPlace.id)) { placeById.set(arrPlace.id, arrPlace); candidatePlaces.push(arrPlace); }
+        // 앞 여행지에서 넘어오는 날은 앞 여행지 숙소에서 시작해 도착 역·공항을 거친다
+        if (isSharedFirstDay(i)) {
+          const h = startHotelForDay(i);
+          if (h) ids.push(h.id);
+        }
         ids.push(arrPlace.id);
         if (arr?.time) timeOverride.set(timeKey(day.id, arrPlace.id), arr.time);
       } else {
@@ -2871,6 +2941,18 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
         const r = makeRevisitPlace(endHotel, RETURN_PURPOSE);
         placeById.set(r.id, r);
         ids.push(r.id);
+      }
+      // 겹치는 날: 남겨 둔 상대 여행지 일정을 제자리에 — 프라하에서 보면 끝 숙소(빈) 앞, 빈에서 보면 시작 숙소(프라하) 뒤
+      const kept = keptShared.get(day.id);
+      if (kept && kept.ids.length) {
+        const extra = kept.ids.filter((id) => !ids.includes(id));
+        if (isAbsorbingDay(i)) {
+          const endAt = endHotel ? ids.lastIndexOf(endHotel.id) : -1;
+          ids.splice(endAt === -1 ? ids.length : endAt, 0, ...extra);
+        } else {
+          ids.splice(ids.length > 0 ? 1 : 0, 0, ...extra);
+        }
+        kept.times.forEach(([id, t]) => timeOverride.set(timeKey(day.id, id), t));
       }
       day.stopIds = ids;
       ensureDayAnchors(day);
