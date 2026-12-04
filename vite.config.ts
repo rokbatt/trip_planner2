@@ -15,6 +15,9 @@ import { destinationPaths } from './src/seo/destinations';
  *   2) VERCEL_PROJECT_PRODUCTION_URL — Vercel이 빌드에 자동 주입하는 프로덕션 도메인
  *   3) 둘 다 없으면 상대경로로 남긴다(로컬 dev). 이 경우 공유 미리보기는 보장되지 않음
  */
+// Cloudflare Web Analytics 토큰(공개 값 — 페이지에 그대로 노출된다). VITE_CF_ANALYTICS_TOKEN이 있으면 그쪽이 우선.
+const CF_ANALYTICS_TOKEN = '983c68152b684a10b5e5cd7392a9af55';
+
 function resolveOrigin(mode: string): string {
   const env = loadEnv(mode, process.cwd(), '');
   const explicit = (env.VITE_SITE_URL ?? '').trim();
@@ -48,7 +51,7 @@ function siteUrlPlugin(mode: string): Plugin {
         return html
           .replaceAll('%SITE_URL%', origin)
           .replace('<!--SEO_VERIFICATION-->', verification)
-          .replace('<!--CF_ANALYTICS-->', analyticsTag(env.VITE_CF_ANALYTICS_TOKEN));
+          .replace('<!--CF_ANALYTICS-->', analyticsTag((env.VITE_CF_ANALYTICS_TOKEN ?? CF_ANALYTICS_TOKEN)));
       },
     },
   };
@@ -65,7 +68,7 @@ function seoFilesPlugin(mode: string): Plugin {
     closeBundle() {
       const origin = resolveOrigin(mode);
       // 목적지 공개 페이지(/travel/…) — 자바스크립트 없이 읽히는 정적 HTML. 도메인을 몰라도 만든다(canonical만 상대 주소가 된다)
-      const beacon = analyticsTag(loadEnv(mode, process.cwd(), '').VITE_CF_ANALYTICS_TOKEN);
+      const beacon = analyticsTag((loadEnv(mode, process.cwd(), '').VITE_CF_ANALYTICS_TOKEN ?? CF_ANALYTICS_TOKEN));
       for (const f of destinationFiles(origin)) {
         const out = resolve(__dirname, 'dist', f.file);
         mkdirSync(dirname(out), { recursive: true });
