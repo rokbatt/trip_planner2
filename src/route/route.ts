@@ -269,6 +269,7 @@ const searchReviewCount = new Map<string, number | null>();
 let renderedResultsSig = '';
 let searchBusy = false;
 let historyByDay = new Map<string, HistoryState>();
+/** 메모 — 키는 timeKey(DAY, 장소). 같은 장소(숙소 등)가 여러 날에 있어도 적은 날에만 붙는다 */
 const memoStore = new Map<string, string>();
 /** TIMELINE에서 직접 정한 체류시간(분) — ROUTE엔 이걸 보여주거나 고치는 화면이 없지만,
  *  저장은 항상 그 DAY 전체를 다시 쓰는 방식(replace)이라 여기서 값을 안 들고 있으면
@@ -502,7 +503,7 @@ function buildStoredStops(day: RouteDay): StoredStop[] {
       customLat: isAdhoc ? p?.lat ?? null : null,
       customLng: isAdhoc ? p?.lng ?? null : null,
       arriveTime: timeOverride.get(timeKey(day.id, id)) ?? null,
-      memo: memoStore.get(id) || null,
+      memo: memoStore.get(timeKey(day.id, id)) || null,
       travelMode: prev ? legModeOverride.get(legKey(prev.id, id)) ?? null : null,
       purpose: lodgingRevisitPurpose.get(id) ?? null,
       customDwellMin: customDwellStore.get(id) ?? null,
@@ -737,7 +738,7 @@ function applyStoredDay(day: RouteDay, dayIndex: number, stops: StoredStop[]): v
     // 값이 없으면 지운다 — 친구가 시각/메모를 지웠을 때 내 화면에 예전 값이 남지 않게
     const tk = timeKey(day.id, id);
     if (s.arriveTime) timeOverride.set(tk, s.arriveTime); else timeOverride.delete(tk);
-    if (s.memo) memoStore.set(id, s.memo); else memoStore.delete(id);
+    if (s.memo) memoStore.set(tk, s.memo); else memoStore.delete(tk);
     if (s.customDwellMin != null) customDwellStore.set(id, s.customDwellMin); else customDwellStore.delete(id);
     if (prevId) {
       const lk = legKey(prevId, id);
@@ -2930,7 +2931,7 @@ async function runAiRoutePlan(container: HTMLElement, anchors: PlanAnchors): Pro
         if (dep?.time) {
           const t = hhmmToMin(dep.time);
           if (t != null) timeOverride.set(timeKey(day.id, depPlace.id), minToHHMM(Math.max(0, t - (dep.mode === 'FLIGHT' ? 120 : 30))));
-          memoStore.set(depPlace.id, (dep.mode === 'FLIGHT' ? '비행기 ' : dep.mode === 'TRAIN' ? '기차 ' : '') + dep.time + ' 출발' + (dep.source ? ' · ' + dep.source : ''));
+          memoStore.set(timeKey(day.id, depPlace.id), (dep.mode === 'FLIGHT' ? '비행기 ' : dep.mode === 'TRAIN' ? '기차 ' : '') + dep.time + ' 출발' + (dep.source ? ' · ' + dep.source : ''));
         }
         // 다음 여행지로 넘어가는 날은 출발 역 뒤에 다음 여행지 숙소로 끝난다
         if (isAbsorbingDay(i) && endHotel && !ids.includes(endHotel.id)) ids.push(endHotel.id);
@@ -3449,8 +3450,8 @@ function clearAirportAnchor(id: string, container: HTMLElement): void {
   days.forEach((d) => {
     d.stopIds = d.stopIds.filter((sid) => sid !== id);
     timeOverride.delete(timeKey(d.id, id));
+    memoStore.delete(timeKey(d.id, id));
   });
-  memoStore.delete(id);
   customDwellStore.delete(id);
   placeById.delete(id);
 
@@ -3517,7 +3518,7 @@ function renderRightPanel(container: HTMLElement): void {
     const autoPurpose = revisitPurpose ? null : autoMealPurpose(role, detectMealSlot(p, hhmmToMin(times[i])));
     const stylePurpose = revisitPurpose ?? autoPurpose;
     if (!stylePurpose) displayNum += 1;
-    const memo = memoStore.get(p.id) ?? '';
+    const memo = memoStore.get(timeKey(day.id, p.id)) ?? '';
     const highlighted = p.id === highlightedPlaceId;
     // 목적 스탑(숙소 들르기·식사·카페 등)은 종류별 색 — 지도 마커·TIMELINE·휴대폰과 같은 purposeTone 기준
     const cardColor = stylePurpose ? purposeColor(stylePurpose) : stopRoleColor(role);
@@ -3740,7 +3741,7 @@ function bindRightPanelEvents(container: HTMLElement, el: HTMLElement): void {
   el.querySelectorAll('.rt-panel-memo').forEach((input) => {
     input.addEventListener('input', (e) => {
       const id = (input as HTMLElement).dataset.placeId!;
-      memoStore.set(id, (e.target as HTMLInputElement).value);
+      memoStore.set(timeKey(activeDay().id, id), (e.target as HTMLInputElement).value);
       scheduleSave(); // 재렌더 없이 값만 바뀌므로 여기서 직접 저장 예약
     });
     // Enter로 메모를 마무리한다 — 입력칸을 빠져나오고, 저장 예약(0.6초)을 기다리지 않고 바로 저장한다.
