@@ -117,7 +117,7 @@
 
 ### Expense
 - `trip_expenses`: `is_paid`(예정↔결제 완료), `split_mode`(SHARED/PERSONAL). **정산은 결제 완료 + 공동 + 미정산(`settled_at` 없음)만** 반영. `settled_at`은 정산 계산에서만 빼고 "실제 쓴 돈"에는 포함(`isSettleable`/`isSettled`).
-- `trip_expense_budgets`의 `category='TOTAL'`은 총 예산 sentinel. 외화는 저장 시점에 환율 환산(`amount_krw`+`fx_rate`+`fx_source`). fallback 환율이면 `*`·"참고용", 환산 실패 항목은 합계에서 빠졌다고 밝힌다(3-1).
+- `trip_expense_budgets`의 `category='TOTAL'`은 **1인당 예산** sentinel(키 이름은 예전 "총 예산" 흔적 — 저장값을 살리려 유지). 1인당 예산은 트립 전체 지출이 아니라 보는 사람 몫(개인 지출 + 공동 n분의 1)과 견준다(`perPersonBudgetProgress`, PC 예산 카드·모바일 지갑 공용). 카테고리 예산은 전체 인원 합계 기준. 외화는 저장 시점에 환율 환산(`amount_krw`+`fx_rate`+`fx_source`). fallback 환율이면 `*`·"참고용", 환산 실패 항목은 합계에서 빠졌다고 밝힌다(3-1).
 - 카테고리 색은 색약 검증을 통과한 **고정 순서 팔레트** — 순서 섞지 말 것.
 - 실시간 갱신은 데이터 표시 영역만 다시 그린다(입력 중인 폼·설정 탭 값 보호).
 - 지출 목록: 맨 위 총계는 **필터에 걸린 전체**(더보기로 가려진 것 포함)의 원화 합계, 환산 없는 항목이 있으면 그렇다고 밝힌다. 구분 필터 = 전체·공동·개인·정산 대기(`isSettleable`)·정산 완료, 상태 필터 = 전체·예정·결제 완료, 결제자 필터(`paid_by`).

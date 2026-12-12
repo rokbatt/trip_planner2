@@ -21,7 +21,8 @@ import {
   krwOf,
   categoryOf,
   modeOf,
-  getTotalBudget,
+  getPerPersonBudget,
+  perPersonBudgetProgress,
   getCategoryBudgetSum,
   settlementSummaryText,
   memberBurdenTotal,
@@ -34,7 +35,7 @@ import {
   fxSourceNote,
   parseRateInput,
   buildExpensePayload,
-  BUDGET_TOTAL_KEY,
+  BUDGET_PER_PERSON_KEY,
   type ExpenseCtx,
   type MemberLite,
 } from './expenseModel';
@@ -355,20 +356,20 @@ describe('집계', () => {
     expect(totalsByCategory(ctx).get('ETC')).toBe(10000);
   });
 
-  it('총 예산은 카테고리 합계와 별개로 읽힌다', () => {
+  it('1인당 예산은 카테고리 합계와 별개로 읽힌다', () => {
     const budgets = new Map<string, number | null>([
-      [BUDGET_TOTAL_KEY, 1000000],
+      [BUDGET_PER_PERSON_KEY, 1000000],
       ['FOOD', 300000],
       ['STAY', 400000],
     ]);
     const ctx = ctxOf(THREE, [], budgets);
-    expect(getTotalBudget(ctx)).toBe(1000000);
+    expect(getPerPersonBudget(ctx)).toBe(1000000);
     expect(getCategoryBudgetSum(ctx)).toBe(700000);
   });
 
-  it('총 예산이 없으면 0이 아니라 null이다', () => {
+  it('1인당 예산이 없으면 0이 아니라 null이다', () => {
     // 0으로 떨어지면 화면이 "예산 0원"을 진짜 설정값처럼 그린다 (원칙 3-1)
-    expect(getTotalBudget(ctxOf(THREE, []))).toBeNull();
+    expect(getPerPersonBudget(ctxOf(THREE, []))).toBeNull();
   });
 });
 
@@ -519,5 +520,43 @@ describe('buildExpensePayload — 직접 입력한 환율', () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+});
+
+describe('perPersonBudgetProgress', () => {
+  const budgetOf = (v: number) => new Map<string, number | null>([[BUDGET_PER_PERSON_KEY, v]]);
+
+  it('1인당 예산은 트립 전체가 아니라 그 사람 몫(개인 + 공동 n분의 1)과 견준다', () => {
+    // 세 명이 공동으로 30만원, A가 개인으로 5만원 — A 몫은 15만원, 트립 전체는 35만원
+    const ctx = ctxOf(THREE, [
+      expense({ amount: 300000, paid_by: B }),
+      expense({ amount: 50000, paid_by: A, split_mode: 'PERSONAL' }),
+    ], budgetOf(500000));
+    const p = perPersonBudgetProgress(ctx, A)!;
+    expect(p.spent).toBe(150000);
+    expect(p.pct).toBe(30);
+    expect(p.remaining).toBe(350000);
+    expect(p.over).toBe(false);
+    expect(p.basis).toBe('member');
+  });
+
+  it('몫이 예산을 넘으면 over이고 remaining은 음수다', () => {
+    const ctx = ctxOf(THREE, [expense({ amount: 90000, paid_by: A, split_mode: 'PERSONAL' })], budgetOf(60000));
+    const p = perPersonBudgetProgress(ctx, A)!;
+    expect(p.over).toBe(true);
+    expect(p.remaining).toBe(-30000);
+    expect(p.pct).toBe(150);
+  });
+
+  it('멤버가 아니면 전체 사용액 ÷ 인원으로 대신하고 그렇다고 밝힌다', () => {
+    const ctx = ctxOf(THREE, [expense({ amount: 300000, paid_by: A })], budgetOf(200000));
+    const p = perPersonBudgetProgress(ctx, null)!;
+    expect(p.spent).toBe(100000);
+    expect(p.basis).toBe('average');
+  });
+
+  it('예산이 없거나 0이면 null — 게이지를 그리지 않는다', () => {
+    expect(perPersonBudgetProgress(ctxOf(THREE, []), A)).toBeNull();
+    expect(perPersonBudgetProgress(ctxOf(THREE, [], budgetOf(0)), A)).toBeNull();
   });
 });

@@ -27,9 +27,11 @@ export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
 export type SplitMode = 'SHARED' | 'PERSONAL';
 
-/** trip_expense_budgets에서 "카테고리별 배분과 별개인 총 예산" lump sum을 저장하는 sentinel 키.
- *  실제 카테고리 목록에 없는 값이라 trip_expenses.category 체크 제약과 절대 충돌하지 않는다. */
-export const BUDGET_TOTAL_KEY = 'TOTAL';
+/** trip_expense_budgets에서 **1인당 예산**을 저장하는 sentinel 키.
+ *  실제 카테고리 목록에 없는 값이라 trip_expenses.category 체크 제약과 절대 충돌하지 않는다.
+ *  키 이름이 'TOTAL'인 건 예전에 "트립 전체 예산"으로 쓰던 흔적이다 — 사용자들이 이 칸에
+ *  1인당 금액을 넣고 있어서 의미를 1인당으로 바꿨고, 이미 저장된 값을 살리려고 키는 그대로 둔다. */
+export const BUDGET_PER_PERSON_KEY = 'TOTAL';
 
 const IC_PLANE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>';
 const IC_HOTEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v15"/><path d="M15 21v-8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v8"/><path d="M7.5 7.5h1M7.5 11h1M7.5 14.5h1M11.5 7.5h1M11.5 11h1M11.5 14.5h1M17.5 14.5h1M17.5 17.5h1"/><path d="M2 21h20"/></svg>';
@@ -152,8 +154,45 @@ export function totalsByCategory(ctx: ExpenseCtx): Map<ExpenseCategory, number> 
   return map;
 }
 
-export function getTotalBudget(ctx: ExpenseCtx): number | null {
-  return ctx.budgets.get(BUDGET_TOTAL_KEY) ?? null;
+/** 1인당 예산(원). 설정 안 했으면 0이 아니라 null — 0이면 화면이 "예산 0원"을 진짜 값처럼 그린다 */
+export function getPerPersonBudget(ctx: ExpenseCtx): number | null {
+  return ctx.budgets.get(BUDGET_PER_PERSON_KEY) ?? null;
+}
+
+export interface BudgetProgress {
+  /** 1인당 예산 */
+  budget: number;
+  /** 그 예산에 견줄 한 사람의 지출 */
+  spent: number;
+  /** spent / budget (%, 반올림 — 100을 넘을 수 있다) */
+  pct: number;
+  /** budget - spent (음수면 초과) */
+  remaining: number;
+  over: boolean;
+  /** 'member' = 그 사람 본인의 몫, 'average' = 멤버를 못 찾아 전체 지출 ÷ 인원으로 대신한 값 */
+  basis: 'member' | 'average';
+}
+
+/**
+ * 1인당 예산 대비 사용률. 예산이 1인당이므로 비교 대상도 **한 사람 몫**이어야 한다 —
+ * 트립 전체 지출과 견주면 인원수만큼 부풀어 "벌써 예산 초과"처럼 보인다(실제로 난 버그).
+ * 한 사람 몫 = 그 사람의 개인 지출 전액 + 공동 지출의 n분의 1(memberBurdenTotal과 같은 값).
+ * 보는 사람이 멤버로 확인되지 않으면 전체 사용액 ÷ 인원수로 대신하고 basis로 밝힌다.
+ * 데스크톱 예산 카드와 MOBILE 지갑이 같은 숫자를 보여야 하므로 둘 다 이 함수를 쓴다.
+ */
+export function perPersonBudgetProgress(ctx: ExpenseCtx, userId: string | null): BudgetProgress | null {
+  const budget = getPerPersonBudget(ctx);
+  if (budget == null || budget <= 0) return null;
+  const isMember = !!userId && ctx.members.some((m) => m.user_id === userId);
+  const spent = isMember ? memberBurdenTotal(ctx, userId!) : sumPaid(ctx) / Math.max(1, ctx.headcount);
+  return {
+    budget,
+    spent,
+    pct: Math.round((spent / budget) * 100),
+    remaining: budget - spent,
+    over: spent > budget,
+    basis: isMember ? 'member' : 'average',
+  };
 }
 
 export function getCategoryBudgetSum(ctx: ExpenseCtx): number {
