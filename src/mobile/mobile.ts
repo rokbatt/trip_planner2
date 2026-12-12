@@ -76,7 +76,7 @@ import {
   memberName,
   sumPaid,
   sumPaidOn,
-  getTotalBudget,
+  perPersonBudgetProgress,
   krwOf,
   categoryOf,
   fmtKRW,
@@ -3506,9 +3506,8 @@ function walletMoneyHtml(): string {
   const ctx = expenseCtx;
   const today = sumPaidOn(ctx, todayISO());
   const total = sumPaid(ctx);
-  const budget = getTotalBudget(ctx);
-  const pct = budget && budget > 0 ? Math.min(100, Math.round((total / budget) * 100)) : null;
-  const over = budget != null && total > budget;
+  // 예산은 1인당 — 트립 전체가 아니라 내 몫(개인 + 공동 n분의 1)과 견준다(PC 예산 카드와 같은 함수)
+  const progress = perPersonBudgetProgress(ctx, store.get('user')?.id ?? null);
   const unconverted = unconvertedCount(ctx);
 
   return [
@@ -3516,12 +3515,12 @@ function walletMoneyHtml(): string {
     '<section class="mb-wal-hero">',
     '  <div class="mb-wal-hero-label">오늘 쓴 돈</div>',
     '  <div class="mb-wal-hero-value">' + fmtKRW(today) + '</div>',
-    budget != null
+    progress
       ? [
-          '  <div class="mb-wal-gauge"><span class="mb-wal-gauge-fill' + (over ? ' is-over' : '') + '" style="width:' + (pct ?? 0) + '%"></span></div>',
+          '  <div class="mb-wal-gauge"><span class="mb-wal-gauge-fill' + (progress.over ? ' is-over' : '') + '" style="width:' + Math.min(100, progress.pct) + '%"></span></div>',
           '  <div class="mb-wal-hero-sub">',
-          '    <span>전체 ' + fmtKRW(total) + '</span>',
-          '    <span>' + (over ? '예산 ' + fmtKRW(total - budget) + ' 초과' : '예산 ' + fmtKRW(budget) + '의 ' + pct + '%') + '</span>',
+          '    <span>' + (progress.basis === 'member' ? '내 몫 ' : '1인 평균 ') + fmtKRW(progress.spent) + '</span>',
+          '    <span>' + (progress.over ? '1인 예산 ' + fmtKRW(-progress.remaining) + ' 초과' : '1인 예산 ' + fmtKRW(progress.budget) + '의 ' + progress.pct + '%') + '</span>',
           '  </div>',
         ].join('')
       : '  <div class="mb-wal-hero-sub"><span>전체 ' + fmtKRW(total) + '</span><span>예산 미설정</span></div>',

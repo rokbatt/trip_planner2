@@ -9,7 +9,7 @@
  *  - 지출 내역(list)      : 전체 필터(상태/구분/카테고리/정렬) + 검색 + 날짜별 목록
  *  - 정산(settlement)     : 멤버별 차액 + 최소 송금 제안 + 공유하기
  *  - 동행(companions)     : 멤버별 지출 카드(낸 돈/부담액/차액/건수)
- *  - 설정(settings)       : 총 예산 / 카테고리별 예산 편집
+ *  - 설정(settings)       : 1인 예산 / 카테고리별 예산 편집
  *
  * 재렌더 전략: 실시간 이벤트(다른 멤버의 지출/예산 변경)가 올 때마다 탭 전체를 다시
  * 그리면, 사이드바 "빠른 지출 추가" 폼이나 설정 탭의 입력 중인 값이 날아간다. 그래서
@@ -34,7 +34,7 @@ import {
   CATEGORY_META,
   SPLIT_MODE_LABEL,
   CURRENCIES,
-  BUDGET_TOTAL_KEY,
+  BUDGET_PER_PERSON_KEY,
   fmtKRW,
   symbolOf,
   fmtAmount,
@@ -44,7 +44,8 @@ import {
   isSettleable,
   memberName as memberNameOf,
   totalsByCategory as totalsByCategoryOf,
-  getTotalBudget as getTotalBudgetOf,
+  getPerPersonBudget as getPerPersonBudgetOf,
+  perPersonBudgetProgress as perPersonBudgetProgressOf,
   getCategoryBudgetSum as getCategoryBudgetSumOf,
   sumPaid as sumPaidOf,
   sumPaidByMode as sumPaidByModeOf,
@@ -165,7 +166,10 @@ function ctx(): ExpenseCtx {
 
 function memberName(userId: string | null): string { return memberNameOf(ctx(), userId); }
 function totalsByCategory(): Map<ExpenseCategory, number> { return totalsByCategoryOf(ctx()); }
-function getTotalBudget(): number | null { return getTotalBudgetOf(ctx()); }
+function getPerPersonBudget(): number | null { return getPerPersonBudgetOf(ctx()); }
+function perPersonBudgetProgress(userId: string | null): ReturnType<typeof perPersonBudgetProgressOf> {
+  return perPersonBudgetProgressOf(ctx(), userId);
+}
 function getCategoryBudgetSum(): number { return getCategoryBudgetSumOf(ctx()); }
 function sumPaid(): number { return sumPaidOf(ctx()); }
 function sumPaidByMode(mode: SplitMode): number { return sumPaidByModeOf(ctx(), mode); }
@@ -506,11 +510,11 @@ function mountOverviewTab(panel: HTMLElement): void {
 }
 
 function statsHtml(): string {
-  const totalBudget = getTotalBudget();
   const usage = sumPaid();
-  const remaining = totalBudget != null ? totalBudget - usage : null;
-  const pct = totalBudget != null && totalBudget > 0 ? Math.round((usage / totalBudget) * 100) : null;
-  const over = remaining != null && remaining < 0;
+  const people = Math.max(1, headcount);
+  const perBudget = getPerPersonBudget();
+  // 예산은 1인당이므로 트립 전체 지출이 아니라 "보는 사람 본인 몫"과 견준다(expenseModel 참고)
+  const progress = perPersonBudgetProgress(store.get('user')?.id ?? null);
   const sharedUsage = sumPaidByMode('SHARED');
   const personalUsage = sumPaidByMode('PERSONAL');
   // "1인당 예상 부담액"은 평균이 아니라 지금 보고 있는 사람 본인의 실제 부담액(개인 지출
@@ -524,14 +528,15 @@ function statsHtml(): string {
   const sharedPct = usage > 0 ? Math.round((sharedUsage / usage) * 100) : 0;
   const personalPct = usage > 0 ? 100 - sharedPct : 0;
 
-  const gauge = totalBudget != null && totalBudget > 0
+  const spentLabel = progress?.basis === 'member' ? '내 몫 ' : '1인 평균 ';
+  const gauge = progress
     ? [
-        '<div class="ex-gauge" role="img" aria-label="예산 대비 ' + (pct ?? 0) + '% 사용">',
-        '  <div class="ex-gauge-fill' + (over ? ' is-over' : '') + '" style="width:' + Math.min(100, pct ?? 0) + '%"></div>',
+        '<div class="ex-gauge" role="img" aria-label="1인 예산 대비 ' + progress.pct + '% 사용">',
+        '  <div class="ex-gauge-fill' + (progress.over ? ' is-over' : '') + '" style="width:' + Math.min(100, progress.pct) + '%"></div>',
         '</div>',
-        '<div class="ex-gauge-caption"><strong>' + (pct ?? 0) + '%</strong> 사용</div>',
+        '<div class="ex-gauge-caption"><strong>' + progress.pct + '%</strong> 사용 · ' + spentLabel + fmtKRW(progress.spent) + '</div>',
       ].join('')
-    : '<div class="ex-gauge-caption ex-gauge-caption-empty">설정 탭에서 총 예산을 입력해보세요</div>';
+    : '<div class="ex-gauge-caption ex-gauge-caption-empty">설정 탭에서 1인 예산을 입력해보세요</div>';
 
   const unconverted = unconvertedCount();
   const unconvertedNote = unconverted > 0
@@ -541,10 +546,10 @@ function statsHtml(): string {
   return [
     '<div class="ex-stat-row">',
     '  <div class="ex-stat-card al-glass">',
-    '    <div class="ex-stat-card-top"><span class="ex-stat-label">총 예산</span><button type="button" class="ex-stat-edit-link" id="ex-edit-total">예산 수정</button></div>',
-    '    <div class="ex-stat-value">' + (totalBudget != null ? fmtKRW(totalBudget) : '<span class="ex-stat-empty">미설정</span>') + '</div>',
+    '    <div class="ex-stat-card-top"><span class="ex-stat-label">1인 예산</span><button type="button" class="ex-stat-edit-link" id="ex-edit-total">예산 수정</button></div>',
+    '    <div class="ex-stat-value">' + (perBudget != null ? fmtKRW(perBudget) : '<span class="ex-stat-empty">미설정</span>') + '</div>',
     gauge,
-    (remaining != null ? '<div class="ex-stat-foot' + (over ? ' is-over' : '') + '">' + (over ? '예산 초과 ' : '남은 예산 ') + fmtKRW(Math.abs(remaining)) + '</div>' : ''),
+    (progress ? '<div class="ex-stat-foot' + (progress.over ? ' is-over' : '') + '">' + (progress.over ? '예산 초과 ' : '남은 예산 ') + fmtKRW(Math.abs(progress.remaining)) + ' · ' + people + '명 합계 ' + fmtKRW(progress.budget * people) + '</div>' : ''),
     '  </div>',
     '  <div class="ex-stat-card al-glass ex-stat-card-usage">',
     '    <div class="ex-stat-card-top"><span class="ex-stat-label">현재 사용</span>',
@@ -1492,7 +1497,8 @@ function mountCompanionsTab(panel: HTMLElement): void {
 /* ══════════════════════ 설정 탭 ══════════════════════ */
 
 function mountSettingsTab(panel: HTMLElement): void {
-  const totalBudget = getTotalBudget();
+  const perBudget = getPerPersonBudget();
+  const people = Math.max(1, headcount);
   const categorySum = getCategoryBudgetSum();
 
   const categoryRows = EXPENSE_CATEGORIES.map((cat) => {
@@ -1510,20 +1516,21 @@ function mountSettingsTab(panel: HTMLElement): void {
 
   panel.innerHTML = [
     '<div class="ex-card al-glass ex-settings-card">',
-    '  <div class="ex-card-title al-sign-label">총 예산</div>',
-    '  <div class="ex-settings-hint">카테고리별 예산 배분과는 별개인, 이번 여행의 전체 목표 예산이에요. 만원 단위로 입력하세요.</div>',
+    '  <div class="ex-card-title al-sign-label">1인 예산</div>',
+    '  <div class="ex-settings-hint">한 사람이 이번 여행에 쓸 목표 금액이에요. 개인 지출과 공동 지출 내 몫을 합쳐 비교해요. 만원 단위로 입력하세요.</div>',
     '  <div class="ex-settings-total-row">',
     '    <div class="ex-settings-total-inputwrap">',
-    '      <input type="number" inputmode="numeric" class="ex-settings-total-input" id="settings-total" value="' + (totalBudget != null ? Math.round(totalBudget / 10000) : '') + '" placeholder="예: 150" />',
+    '      <input type="number" inputmode="numeric" class="ex-settings-total-input" id="settings-total" value="' + (perBudget != null ? Math.round(perBudget / 10000) : '') + '" placeholder="예: 150" />',
     '      <span class="ex-settings-unit">만원</span>',
     '    </div>',
     '    <button type="button" class="al-btn-primary ex-settings-save-total" id="settings-total-save">저장</button>',
     '  </div>',
     '  <span class="ex-settings-hint-inline" id="settings-total-hint"></span>',
+    (perBudget != null ? '  <div class="ex-settings-hint">' + people + '명 합계 ' + fmtKRW(perBudget * people) + '</div>' : ''),
     '</div>',
     '<div class="ex-card al-glass ex-settings-card">',
     '  <div class="ex-card-title al-sign-label">카테고리별 예산</div>',
-    '  <div class="ex-settings-hint">카테고리 예산 합계: ' + fmtKRW(categorySum) + '</div>',
+    '  <div class="ex-settings-hint">전체 인원 합계 기준이에요 · 카테고리 예산 합계 ' + fmtKRW(categorySum) + '</div>',
     '  <div class="ex-settings-list">' + categoryRows + '</div>',
     '</div>',
   ].join('\n');
@@ -1546,7 +1553,7 @@ function mountSettingsTab(panel: HTMLElement): void {
 
   panel.querySelector('#settings-total-save')?.addEventListener('click', () => {
     const input = panel.querySelector('#settings-total') as HTMLInputElement;
-    void commitBudget(BUDGET_TOTAL_KEY, input.value, 10000, panel.querySelector('#settings-total-hint') as HTMLElement);
+    void commitBudget(BUDGET_PER_PERSON_KEY, input.value, 10000, panel.querySelector('#settings-total-hint') as HTMLElement);
   });
   panel.querySelectorAll('.ex-settings-save').forEach((btn) => {
     btn.addEventListener('click', () => {
