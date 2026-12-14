@@ -194,6 +194,12 @@ export interface PlacePrediction {
  *  그 타입으로만 좁혀서 요청한다(예: ['airport']) — Google 공식 Table A 타입 목록 기준.
  *  2025년 3월부터 신규 발급 키는 레거시 AutocompleteService를 쓸 수 없어서
  *  Google 권장 신규 API(AutocompleteSuggestion)로 구현 */
+/** 자동완성을 이 근처 우선으로 — 여행지 좌표. 없으면 구글이 접속 위치(한국)를 기준으로 찾아 해외 장소가 밀린다 */
+let searchBias: { lat: number; lng: number } | null = null;
+export function setSearchBias(center: { lat: number; lng: number } | null): void {
+  searchBias = center;
+}
+
 async function fetchPredictions(input: string, includedPrimaryTypes?: string[]): Promise<PlacePrediction[]> {
   const g = window.google;
   if (!g?.maps?.places || !input.trim()) return [];
@@ -205,6 +211,7 @@ async function fetchPredictions(input: string, includedPrimaryTypes?: string[]):
     const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
       input,
       sessionToken,
+      ...(searchBias ? { locationBias: { center: searchBias, radius: 50000 } } : {}),
       ...(includedPrimaryTypes ? { includedPrimaryTypes } : {}),
     });
 

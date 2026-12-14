@@ -11,7 +11,7 @@ import {
 } from '../trips/destinations';
 import type { Database, TripDestination } from '../types/database';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { loadGoogleMapsScript, extractPlaceResult, suggestGateFromCategory, getPlacePredictions, getPlaceDetails, getCategoryLabel, resetGoogleServices } from '../utils/googleMaps';
+import { loadGoogleMapsScript, extractPlaceResult, suggestGateFromCategory, getPlacePredictions, setSearchBias, getPlaceDetails, getCategoryLabel, resetGoogleServices } from '../utils/googleMaps';
 import type { GooglePlaceResult, PlacePrediction } from '../utils/googleMaps';
 import { insertGooglePlace, rehostPhoto, healLegacyPhotos } from '../trips/addGooglePlace';
 import { isGooglePhotoUrl } from '../utils/photoHeal';
@@ -19,6 +19,7 @@ import { MarkerClusterer } from '@googlemaps/markerclusterer';
 import './board.css';
 import { parseISODate } from '../utils/dates';
 import { apiFetch } from '../utils/apiFetch';
+import { isGoogleMapsUrl, isShortMapsUrl, parseMapsUrl } from '../utils/mapsLink';
 import { escapeHtml } from '../utils/html';
 import { cleanPickName, pickSearchQueries } from './pickName';
 import { mountPen, type PenController } from './pen';
@@ -1631,6 +1632,8 @@ function attachAutocomplete(tripId: string, input: HTMLInputElement): void {
 
   cleanupAutocomplete();
   console.log('[GoogleMaps] 커스텀 자동완성 연결 완료');
+  // 현재 여행지 근처를 우선해서 찾는다(좌표 없으면 구글 기본)
+  applyDestBias();
 
   input.addEventListener('input', () => {
     const query = input.value.trim();
@@ -1643,10 +1646,22 @@ function attachAutocomplete(tripId: string, input: HTMLInputElement): void {
       return;
     }
     acDebounceTimer = setTimeout(async () => {
+      // 구글 지도 링크를 붙여넣었으면 링크 속 장소 이름으로 찾는다
+      let searchText = query;
+      applyDestBias(); // 앞서 링크 좌표로 바꿔 둔 기준을 되돌린다
+      if (isGoogleMapsUrl(query)) {
+        const fromLink = await placeNameFromMapsLink(query);
+        if (!fromLink) {
+          if (input.value.trim() === query) closeAcDropdown();
+          return;
+        }
+        searchText = fromLink;
+      }
       const [cachedRows, googlePredictions] = await Promise.all([
-        searchCachedPlaces(query),
-        getPlacePredictions(query),
+        searchCachedPlaces(searchText),
+        getPlacePredictions(searchText),
       ]);
+      if (input.value.trim() !== query) return; // 기다리는 사이 입력이 바뀌었다
 
       const cachedItems: UnifiedPrediction[] = cachedRows.map((row) => ({
         source: 'cache',
@@ -1777,6 +1792,32 @@ function highlightAcItem(): void {
     el.classList.toggle('active', i === acActiveIndex);
     if (i === acActiveIndex) (el as HTMLElement).scrollIntoView({ block: 'nearest' });
   });
+}
+
+function applyDestBias(): void {
+  setSearchBias(boardActiveDest?.lat != null && boardActiveDest?.lng != null ? { lat: boardActiveDest.lat, lng: boardActiveDest.lng } : null);
+}
+
+/** 구글 지도 링크 → 장소 이름(짧은 링크는 서버가 펼친 뒤). 못 읽으면 null */
+async function placeNameFromMapsLink(link: string): Promise<string | null> {
+  let full = link;
+  if (isShortMapsUrl(link)) {
+    try {
+      const res = await apiFetch('/api/resolve-maps-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: link }),
+      });
+      if (!res.ok) return null;
+      full = ((await res.json()) as { url?: string }).url ?? '';
+    } catch {
+      return null;
+    }
+  }
+  const info = parseMapsUrl(full);
+  // 링크 속 좌표가 있으면 그 근처를 우선해서 찾는다
+  if (info.lat != null && info.lng != null) setSearchBias({ lat: info.lat, lng: info.lng });
+  return info.name;
 }
 
 async function selectPrediction(prediction: UnifiedPrediction, tripId: string, input: HTMLInputElement): Promise<void> {
