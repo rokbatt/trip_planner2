@@ -16,6 +16,7 @@ import importHotel from '../api/import-hotel';
 import monthlyPicks from '../api/monthly-picks';
 import nearbyInfra from '../api/nearby-infra';
 import nearbySearch from '../api/nearby-search';
+import resolveMapsLink from '../api/resolve-maps-link';
 import routeMatrix from '../api/route-matrix';
 
 const h = (fn: unknown) => fn as VercelStyleHandler;
@@ -32,6 +33,7 @@ export const API_ROUTES: Record<string, VercelStyleHandler> = {
   '/api/monthly-picks': h(monthlyPicks),
   '/api/nearby-infra': h(nearbyInfra),
   '/api/nearby-search': h(nearbySearch),
+  '/api/resolve-maps-link': h(resolveMapsLink),
   '/api/route-matrix': h(routeMatrix),
 };
 
